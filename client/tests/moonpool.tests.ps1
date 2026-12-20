@@ -141,7 +141,7 @@ function Write-Manifest($w, $Mods, [string]$ServerId = 'server-a', [bool]$Loader
 # The launch starts a fake game that is seen running once, when the game folder is
 # listed into Session, runs $Game, and has exited by the next look.
 function Invoke-Join($w, [switch]$GameRunning, [string]$Extra = '', [string]$Answer = '$true', [string]$Scan = "`$p -notmatch 'Flagged'",
-                     [string]$Game = '', [switch]$NoStart, [string]$LaunchExtra = '', [switch]$Shortcuts) {
+                     [string]$Game = '', [switch]$NoStart, [string]$LaunchExtra = '', [switch]$Shortcuts, [string]$Close = '') {
   $launchLog = Join-Path $w.Root 'launched.txt'
   $pageLog = Join-Path $w.Root 'page.txt'
   $askLog = Join-Path $w.Root 'asked.txt'
@@ -153,7 +153,7 @@ function Invoke-Join($w, [switch]$GameRunning, [string]$Extra = '', [string]$Ans
   $noShortcuts = if ($Shortcuts) { '' } else { '-NoShortcuts' }
   $running = "if (Test-Path -LiteralPath '$gameFlag') { Remove-Item -LiteralPath '$gameFlag'; Get-ChildItem -LiteralPath '$($w.Game)' -Recurse -File -Name | Set-Content -LiteralPath '$sessionLog'; $Game; `$true } else { `$false }"
   $cmd = "`$env:LOCALAPPDATA='$($w.Root)'; & '$Script' -ManifestUrl '$(([Uri]$w.Manifest).AbsoluteUri)' -SteamRoot '$($w.Steam)' " +
-         "-Downloads '$($w.Downloads)' -IsGameRunning { $running } -Launch { param(`$u) Set-Content -LiteralPath '$launchLog' -Value `$u; $start; $LaunchExtra } " +
+         "-Downloads '$($w.Downloads)' -IsGameRunning { $running } -CloseGame { $Close } -Launch { param(`$u) Set-Content -LiteralPath '$launchLog' -Value `$u; $start; $LaunchExtra } " +
          "-OpenPage { param(`$u) Set-Content -LiteralPath '$pageLog' -Value `$u } -Approve { param(`$q) Set-Content -LiteralPath '$askLog' -Value `$q; $Answer } -OpenFriend { param(`$u) } -ScanFile { param(`$p) $Scan } $noShortcuts $Extra; exit `$LASTEXITCODE"
   $ErrorActionPreference = 'Continue'  # a launcher that dies writing to stderr is a failed check, not a stopped suite
   $out = & powershell -NoProfile -ExecutionPolicy Bypass -Command $cmd 2>&1 | Out-String
@@ -429,6 +429,24 @@ try {
   Check ($b -match 'another Moonpool launcher is running' -and $b -match 'exit 2') "the second one names the first and exits 2 (got: $($b.Trim()))"
   Check ($r.Code -eq 0 -and (Was-On $r) -and (All-Off $ws)) 'the first finishes its session as usual'
 
+  Write-Host 'Play with mods during a session closes the game, waits for the first launcher and starts it with mods'
+  $again = Join-Path $ws.Root 'again.ps1'; $againOut = Join-Path $ws.Root 'again.txt'; $shut = Join-Path $ws.Root 'shut.txt'
+  $up = Join-Path $ws.Root 'again-up.txt'; $onNow = Join-Path $ws.Root 'again-on.txt'; $begun = Join-Path $ws.Root 'begun.txt'
+  $gameTxt = Join-Path $ws.Root 'game.txt'
+  Set-Content -LiteralPath $again -Value @"
+`$env:LOCALAPPDATA = '$($ws.Root)'
+& '$Script' -ManifestUrl '$(([Uri]$ws.Manifest).AbsoluteUri)' -SteamRoot '$($ws.Steam)' -Downloads '$($ws.Downloads)' -NoShortcuts ``
+  -IsGameRunning { if (-not (Test-Path -LiteralPath '$shut')) { `$true } elseif (Test-Path -LiteralPath '$up') { Remove-Item -LiteralPath '$up'; Test-Path -LiteralPath '$($ws.Win64)\dwmapi.dll' | Set-Content -LiteralPath '$onNow'; `$true } else { `$false } } ``
+  -CloseGame { Set-Content -LiteralPath '$shut' -Value 'shut' } -Launch { param(`$u) Set-Content -LiteralPath '$up' -Value `$u } ``
+  -OpenPage { param(`$u) } -OpenFriend { param(`$u) } -Approve { param(`$q) `$true } -ScanFile { param(`$p) `$true } *> '$againOut'
+Add-Content -LiteralPath '$againOut' -Value ('exit ' + `$LASTEXITCODE)
+"@
+  $r = Invoke-Join $ws -Game "if (-not (Test-Path -LiteralPath '$begun')) { Set-Content -LiteralPath '$begun' -Value 1; Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','$again' }; if (-not (Test-Path -LiteralPath '$shut')) { Set-Content -LiteralPath '$gameTxt' -Value 'up' }"
+  $until = [DateTime]::UtcNow.AddSeconds(60); $b = ''
+  while ($b -notmatch '(?m)^exit ' -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 500; try { $b = Text $againOut } catch { $b = '' } }
+  Check ($r.Code -eq 0 -and $b -match 'exit 0' -and $b -match 'closed Subnautica 2') "both launchers finish cleanly (first $($r.Code), second: $($b.Trim()))"
+  Check ((Test-Path -LiteralPath $onNow) -and (Text $onNow) -match 'True' -and (All-Off $ws)) 'the restarted game had its mods on, and they are off after it'
+
   Write-Host 'a loader the player put where Moonpool switched its own off is theirs, never replaced'
   $own = Join-Path $ws.Win64 'dwmapi.dll'; $parked = "$own.moonpool-off"
   Set-Content -LiteralPath $own -Value 'the player''s own loader' -NoNewline
@@ -532,8 +550,11 @@ try {
   $r = Invoke-Join $w5
   Check ($r.Code -ne 0 -and $r.Out -match "server needs Steam branch 'public' build 9999" -and $null -eq $r.Launched) 'build gate names the branch and build'
   Write-Manifest $w5 @((Mod $w5 'Foo' 'Foo.zip' 'Foo' 'Foo'))
-  $r = Invoke-Join $w5 -GameRunning
-  Check ($r.Code -eq 2 -and $r.Out -match 'Subnautica 2 is running' -and -not (Test-Path -LiteralPath $w5.Mods)) 'running game: exit 2, nothing written'
+  $r = Invoke-Join $w5 -GameRunning -Answer '$false' -Close 'Write-Host CLOSED'
+  Check ($r.Code -eq 3 -and $r.Asked -match 'already open' -and $r.Out -notmatch 'CLOSED' -and $null -eq $r.Launched -and -not (Test-Path -LiteralPath $w5.Mods)) "an open game the player keeps is left open, nothing written (got $($r.Code)): $($r.Out.Trim())"
+  $stay = "Set-Content -LiteralPath '$(Join-Path $w5.Root 'game.txt')' -Value 'up'"
+  $r = Invoke-Join $w5 -GameRunning -Game $stay -Extra '-CloseWait 1'
+  Check ($r.Code -eq 2 -and $r.Out -match 'did not close' -and $null -eq $r.Launched -and -not (Test-Path -LiteralPath $w5.Mods)) "an open game that will not close: exit 2, nothing written (got $($r.Code)): $($r.Out.Trim())"
   $m = Get-Content -LiteralPath $w5.Manifest -Raw | ConvertFrom-Json
   $m.mods[0].source.hashes[0].value = ('1' * 64)
   Set-Content -LiteralPath $w5.Manifest -Value ($m | ConvertTo-Json -Depth 10) -Encoding UTF8
