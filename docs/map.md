@@ -41,7 +41,8 @@ docker compose cp examples/map-background.example.json sn2:/home/container/map-b
 - One entry per branch: a picture, or a list laid side by side. Each `url` is a tile address with `{z}`, a picture address or a file in the data volume. `bounds` are left, top, right, bottom in game units. Name the picture's author and licence in `credit`; the page shows it.
 - `map.png` draws only a picture or tile that is PNG, JPEG or WebP, at most 8192 x 8192 pixels (67 million), and, when downloaded, at most 20 MB. It leaves out any other.
 - Your own picture: stand on two far-apart spots and run `bin/moonpool map where <player>` on each, note their pixel positions, then `bin/moonpool map bounds` works out the edges. No rotation.
-- The example uses [joric's Subnautica 2 tileset](https://github.com/joric/subnautica2_tileset), loaded by players' browsers from joric's site: a community capture from May 2026, before the experimental branch, so newer builds may not match it. Its Unlicense covers joric's work, not the game's rights.
+- The example uses [joric's Subnautica 2 tileset](https://github.com/joric/subnautica2_tileset), loaded by players' browsers from joric's site: a community capture from May 2026. Areas added to the game since, such as the Tar Delta, are missing from it, and explored squares there stay dark. Its Unlicense covers joric's work, not the game's rights.
+- The Subnautica 2 Wiki's [Proteus Map](https://wiki.subnautica.com/sn2/Proteus_Map) has the Tar Delta (checked December 2026). It's CC BY-NC-SA 3.0: credit the wiki, and no commercial use.
 - The experimental build has region pictures under `Subnautica2/Content/Debug`, bounds in `maps.json`. They're the studio's files; Moonpool doesn't ship or fetch them.
 
 ## The page
