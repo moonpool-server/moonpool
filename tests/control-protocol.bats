@@ -885,6 +885,12 @@ policy_env() {
   [[ "$output" == *"toolbar: ok"* ]]
 }
 
+@test "hotbar client mod: raises the player's own limit before the character loads, then stops" {
+  run lua5.4 tests/lua/hotbar_client_spec.lua
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"hotbar client: ok"* ]]
+}
+
 @test "crash-sensitive game calls stay on the dump-derived allowlist" {
   command -v lua5.4 >/dev/null || skip "lua5.4 not installed (the pre-commit image adds it)"
   run lua5.4 tests/lua/game_method_allowlist_spec.lua
