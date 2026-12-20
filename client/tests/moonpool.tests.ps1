@@ -552,6 +552,10 @@ Add-Content -LiteralPath '$againOut' -Value ('exit ' + `$LASTEXITCODE)
   Write-Manifest $w5 @((Mod $w5 'Foo' 'Foo.zip' 'Foo' 'Foo'))
   $r = Invoke-Join $w5 -GameRunning -Answer '$false' -Close 'Write-Host CLOSED'
   Check ($r.Code -eq 3 -and $r.Asked -match 'already open' -and $r.Out -notmatch 'CLOSED' -and $null -eq $r.Launched -and -not (Test-Path -LiteralPath $w5.Mods)) "an open game the player keeps is left open, nothing written (got $($r.Code)): $($r.Out.Trim())"
+  Write-Manifest $w5 @((Mod $w5 'Foo' 'Foo.zip' 'Foo' 'Foo')) 'server-a' $true $null '9999' 'public'
+  $r = Invoke-Join $w5 -GameRunning -Close 'Write-Host CLOSED'
+  Check ($r.Code -ne 0 -and $r.Out -match 'server needs Steam branch' -and $r.Asked -eq '' -and $r.Out -notmatch 'CLOSED') "a server this game cannot join leaves the open game alone (got $($r.Code)): $($r.Out.Trim())"
+  Write-Manifest $w5 @((Mod $w5 'Foo' 'Foo.zip' 'Foo' 'Foo'))
   $stay = "Set-Content -LiteralPath '$(Join-Path $w5.Root 'game.txt')' -Value 'up'"
   $r = Invoke-Join $w5 -GameRunning -Game $stay -Extra '-CloseWait 1'
   Check ($r.Code -eq 2 -and $r.Out -match 'did not close' -and $null -eq $r.Launched -and -not (Test-Path -LiteralPath $w5.Mods)) "an open game that will not close: exit 2, nothing written (got $($r.Code)): $($r.Out.Trim())"
