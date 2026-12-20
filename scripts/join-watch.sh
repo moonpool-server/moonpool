@@ -213,38 +213,15 @@ rm -f "$RUN_DIR/friend-requests.json" # a count from before this start is not sh
 heartbeat &
 trap 'kill $! 2>/dev/null' EXIT
 
-# An Epic timeout while the host takes ownership of its lobby leaves a session that looks hosted but
-# that no one can find: the game's lobby lookup answers 404. The request goes out as the world
-# finishes loading, and the timeout counts the seconds the game was frozen by that load, so a fresh
-# start can fail the same way. With nobody on, the game re-hosts, at most REHOST_TRIES times in
-# REHOST_GAP_S; with players on it is only logged, since a re-host would drop them.
-REHOST_GAP_S=${REHOST_GAP_S:-900}
-REHOST_TRIES=${REHOST_TRIES:-3}
-rehost_at=0 rehosts=0
-lobby_lost() {
-  local now
-  now=$(date +%s)
-  if [ -n "$(names)" ]; then
-    echo "[$(stamp)] lobby ownership failed with players on: not re-hosting; new joins may fail until the next restart" >>"$OUT"
-    return
-  fi
-  if [ $((now - rehost_at)) -ge "$REHOST_GAP_S" ]; then rehost_at=$now; rehosts=0; fi
-  if [ "$rehosts" -ge "$REHOST_TRIES" ]; then
-    echo "[$(stamp)] lobby ownership still failing after $rehosts re-hosts in ${REHOST_GAP_S}s: not re-hosting; joins may fail until the next restart" >>"$OUT"
-  else
-    rehosts=$((rehosts + 1))
-    echo "[$(stamp)] lobby ownership failed and nobody is on: re-hosting" >>"$OUT"
-    moonpool server host --now </dev/null >/dev/null 2>&1 &
-  fi
-}
-
+# "ReassertLobbyOwnership ... PromoteMember failed" is recorded and nothing more. The request goes out
+# as the world finishes loading, and its timeout counts the seconds that load froze the game. The host
+# asks again when a player joins, and that join goes through; a restart here would only drop them.
 tail -n 0 -F "$GAME_LOG" 2>/dev/null | grep -a --line-buffered -E "$PAT" |
   while IFS= read -r line; do
     echo "[$(stamp)] ${line%$'\r'}" >>"$OUT"
     line_shows_player_join "$line" && : >"$RUN_DIR/player-joined"
     # An autosave just finished: stage a copy for offen to archive.
     case $line in *autosave_completed*) "$(dirname "$0")/save-stage.sh" --now || true ;; esac
-    case $line in *ReassertLobbyOwnership*failed*) lobby_lost ;; esac
     if [[ $line =~ $LOBBY_RE ]]; then
       record_lobby "${BASH_REMATCH[2]}"
     fi
