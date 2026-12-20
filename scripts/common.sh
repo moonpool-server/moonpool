@@ -146,6 +146,12 @@ set_net_client_rate() {
     '[/Script/SocketSubsystemEOS.NetDriverEOS]' "MaxClientRate=$value" "MaxInternetClientRate=$value" \
     '; moonpool: end' >>"$ini"
 }
+# The game stops writing its log, errors included, once it holds LogLineLimit lines (75000 as shipped),
+# and the join watcher and the save schedule read that log. The game takes the key from Game.ini.
+GAME_LOG_LINE_LIMIT=2000000
+set_game_log() {
+  set_ini_key "$1" /Script/UWEUtilities.UWELogSizeMonitorOutputDevice LogLineLimit "$GAME_LOG_LINE_LIMIT"
+}
 # Prints the mismatch line when only the other branch's executable is installed.
 game_exe_mismatch() {
   local dir="${1:-$WIN64_DIR}" other=experimental

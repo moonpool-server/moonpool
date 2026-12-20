@@ -431,7 +431,8 @@ def host_commands(data):
     if own.is_file():
         merged(cat, json.loads(own.read_text(encoding="utf-8")))
     table = {"protocol": HOST_COMMANDS_PROTOCOL, "word": cat.get("signal_word", "mp"),
-             "commands": {name: {"aliases": c.get("aliases", [name]), "args": c.get("args", [])}
+             "commands": {name: {"aliases": c.get("aliases", [name]), "args": c.get("args", []),
+                                 "per_player": c.get("per_player") is True}
                           for name, c in (cat.get("commands") or {}).items()},
              "verbs": cat.get("verbs") or {}, "help": (cat.get("messages") or {}).get("help") or []}
     return ("-- Written by publish-mods.py from the server's console.json when this mod was published.\n"

@@ -136,6 +136,22 @@ check(cat.for_others('{word} @{who} {line}', 'mp', 'Johnny Pappis', 'Spawn DA_Co
 check(cat.for_others('{word} @{who} {line}', 'mp', 'all', 'Equip DA_X') == 'mp @all Equip DA_X',
   'everyone, by the server word')
 
+local for_all = cat.host_commands({ word = 'mp', commands = { heal = { aliases = { 'heal' }, per_player = true },
+  normal = { aliases = { 'normal' } } } })
+for _, e in ipairs(for_all) do
+  check(e.per_player == (e.name == 'heal'), 'only a per-player command offers other players: ' .. e.name)
+  if e.name == 'heal' then
+    check(cat.for_others('{word} @{who} {line}', 'mp', 'Johnny Pappis', cat.line(e, e.actions[1]))
+      == 'mp @Johnny heal', "a server command for someone else carries the server's word once")
+  end
+end
+
+local twice, last = cat.double_click(nil, 'a', 10, 0.6)
+check(not twice and last.key == 'a', 'one click sends nothing')
+check(cat.double_click(last, 'a', 10.4, 0.6) == true, 'a second click on the same row sends')
+check(cat.double_click(last, 'b', 10.4, 0.6) == false, 'a click on another row does not')
+check(cat.double_click(last, 'a', 11, 0.6) == false, 'nor a slow second click')
+
 local go, waiting = cat.confirm(nil, 'mp @all Item DA_X 1', 100, 5)
 check(not go and waiting.line == 'mp @all Item DA_X 1', 'a line for everyone waits on the first Enter')
 go, waiting = cat.confirm(waiting, 'mp @all Item DA_X 1', 103, 5)

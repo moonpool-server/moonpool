@@ -85,24 +85,28 @@ local WORD = (type(host) == 'table' and host.word) or CFG.word
 local commands, params = nil, {}
 local KINDS = { StrProperty = 'text', NameProperty = 'name', TextProperty = 'text', IntProperty = 'number',
   FloatProperty = 'number', DoubleProperty = 'number', BoolProperty = '0 or 1' }
-local function game_commands(pc)
+local function game_commands()
   if commands then return commands end
   local out, n = {}, 0
+  -- Every function owned by a cheat manager class, found through the object list: walking the class
+  -- (ForEachFunction, GetSuperStruct) crashed the loader on public build 26494769.
   pcall(function()
-    local cls = pc.CheatManager:GetClass()
-    while valid(cls) and cls:GetFName():ToString() ~= G.last_class do
-      cls:ForEachFunction(function(fn)
-        local name = fn:GetFName():ToString()
-        out[name:lower()], n = name, n + 1
-        local list = {}
-        pcall(function() fn:ForEachProperty(function(p)
-          local pname, pclass = p:GetFName():ToString(), p:GetClass():GetFName():ToString()
-          if pname ~= 'ReturnValue' then list[#list + 1] = { name = pname, kind = KINDS[pclass] or pclass } end
-        end) end)
-        params[name] = list
-      end)
-      cls = cls:GetSuperStruct()
-    end
+    ForEachUObject(function(fn)
+      local cn, owner
+      pcall(function() cn = fn:GetClass():GetFName():ToString() end)
+      if cn ~= 'Function' then return end
+      pcall(function() owner = fn:GetOuter():GetFName():ToString() end)
+      if not (owner and owner:find('CheatManager', 1, true)) then return end
+      local name = fn:GetFName():ToString()
+      if out[name:lower()] then return end
+      out[name:lower()], n = name, n + 1
+      local list = {}
+      pcall(function() fn:ForEachProperty(function(p)
+        local pname, pclass = p:GetFName():ToString(), p:GetClass():GetFName():ToString()
+        if pname ~= 'ReturnValue' then list[#list + 1] = { name = pname, kind = KINDS[pclass] or pclass } end
+      end) end)
+      params[name] = list
+    end)
   end)
   if n == 0 then return nil end
   commands = out
@@ -252,7 +256,7 @@ local function prepare(pc, done)
       end)
     end
   end)
-  step('reading the game commands', function() game_commands(pc) end)
+  step('reading the game commands', function() game_commands() end)
   for n, want in ipairs(CFG.list_actions) do
     local def, before = G.lists[want.list], nil
     lists[n] = { label = want.label, ids = {} }
@@ -566,8 +570,8 @@ local function read_targets(pc)
   out[#out + 1] = { label = CFG.text.everyone, who = CFG.everyone_word }
   return out
 end
--- Rows that can be for someone else: the game's items.
-local function for_anyone(e) return e and e.kind == 'item' end
+-- Rows that can be for someone else: the game's items, and the server's per-player commands (heal).
+local function for_anyone(e) return e and (e.kind == 'item' or e.per_player == true) end
 -- The line an action sends: for someone else, the action's own line run as them by the server.
 local function line_for(e, act, count)
   local line = catalog.draft(e, act, { count = count })
@@ -594,10 +598,10 @@ local function mark()
     set_color(t, i == action and C.amber or C.muted)
     ucall(ui.act_areas[i], G.set_brush_color, a and i == action and C.chosen or C.row)
   end
-  local is_item = for_anyone(e) and #targets > 1
-  ucall(ui.for_row, G.set_visibility, is_item and G.shown or G.collapsed)
+  local has_targets = for_anyone(e) and #targets > 1
+  ucall(ui.for_row, G.set_visibility, has_targets and G.shown or G.collapsed)
   for i, t in ipairs(ui.targets) do
-    local who = is_item and targets[i]
+    local who = has_targets and targets[i]
     ucall(ui.target_areas[i], G.set_visibility, who and G.clickable or G.collapsed)
     if who then
       set_text(t, who.label)
@@ -708,13 +712,14 @@ local function send_typed(pc, said)
     if send(pc, said, true) then remember(said) end
     return
   end
-  local where, text = route.route(said, game_commands(pc), WORD)
+  local where, text = route.route(said, game_commands(), WORD)
   if not where then return end
   if send(pc, where == route.CONSOLE and text or said) then remember(said) end
 end
 
 local waiting  -- a line for everyone, sent on a second Enter (catalog.confirm)
-local function run()
+-- clicked: the chosen row itself was double clicked, so it goes whatever the search line says.
+local function run(clicked)
   if not shown or not ui then return end
   local pc = known(G.controller)[1]
   if not pc then return end
@@ -723,10 +728,10 @@ local function run()
   local e = chosen_entry()
   -- A command followed by what it needs ("give john glass 10") goes as typed.
   local first_word = text:match('^%s*(%S+)%s+%S') or ''
-  local game_words = game_commands(pc) or {}
+  local game_words = game_commands() or {}
   local typed_command = first_word ~= '' and (game_words[first_word:lower()] or first_word:lower() == WORD
     or (host and host.commands and (host.commands[first_word:lower()] or (host.verbs or {})[first_word:lower()])))
-  if typed_command or not e then
+  if (typed_command and not clicked) or not e then
     if text ~= '' then send_typed(pc, text) end
     set_box('')
     return
@@ -805,11 +810,18 @@ local function pick_tab(n)
   query = nil  -- searched again on the next read
 end
 
--- A click only highlights: a tab shows it, a row is chosen, an action is picked. Enter sends.
+-- A click highlights: a tab shows it, a row is chosen, an action or a target is picked. A second click
+-- on the same row or action sends it, as Enter does.
 -- The target is whichever of them has the mouse over it.
 local function hovered(widget)
   local ok, over = ucall(widget, G.is_hovered)
   return ok and over == true
+end
+local last_click
+local function clicked(key)
+  local twice
+  twice, last_click = catalog.double_click(last_click, key, os.clock(), CFG.double_click_s)
+  if twice then run(true) end
 end
 local function click()
   if not (shown and ui) then return end
@@ -819,7 +831,8 @@ local function click()
   for i, r in ipairs(ui.rows) do
     if found[i] and hovered(r.frame) then
       if i ~= chosen then chosen, action = i, 1 end
-      return mark()
+      mark()
+      return clicked(found[i].key)
     end
   end
   for i, area in ipairs(ui.target_areas) do
@@ -827,7 +840,11 @@ local function click()
   end
   local e = chosen_entry()
   for i, area in ipairs(ui.act_areas) do
-    if e and e.actions[i] and hovered(area) then action = i; return mark() end
+    if e and e.actions[i] and hovered(area) then
+      action = i
+      mark()
+      return clicked(e.key .. ':' .. i)
+    end
   end
 end
 
@@ -871,10 +888,18 @@ end
 -- thread that queued work for the game thread ten times a second broke a Lua reference now and then,
 -- and the game crashed running it. It is cancelled when the palette closes.
 local reading
+local cursor_said = false
 local function follow()
   if reading then return end
   reading = LoopInGameThreadWithDelay(CFG.read_ms, function()
     if not (shown and ui) then return end
+    -- CommonUI can set an input mode of its own after the palette opened, and the cursor is gone.
+    local pc = known(G.controller)[1]
+    local read, cursor = pcall(function() return pc.bShowMouseCursor end)
+    if read and cursor == false then
+      input_mode(pc, shell, true)
+      if not cursor_said then cursor_said = true; say('cursor') end
+    end
     -- The search line keeps the keyboard: the game takes it back when its window comes to the front.
     local ok, has = ucall(ui.box, G.has_focus)
     if ok and not has then ucall(ui.box, G.keyboard_focus) end
@@ -939,6 +964,10 @@ function toggle()
     set_text(ui.receipt, looking_at(pc) or '')
     set_color(ui.receipt, C.muted)
     focus_box()
+    ExecuteInGameThreadWithDelay(150, function()
+      if shown and valid(pc) then input_mode(pc, w, true); focus_box() end
+    end)
+    last_click = nil
     follow()
     trace('opening', t)
   else

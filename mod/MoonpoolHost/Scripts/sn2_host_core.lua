@@ -58,14 +58,37 @@ function M.clear_cheats(pc)
   end
   return M.has_cheats(pc) == false
 end
+-- Runs fn with a cheat manager on the controller. The public build gives players none, and the game
+-- answers every cheat line with "Command not recognized" without one. One made here is taken away
+-- again straight after, so no player is left with cheats of their own; one that was there stays.
+-- Returns fn's pcall result. Call it on the game thread.
+function M.with_cheats(pc, who, fn)
+  local made = false
+  if M.has_cheats(pc) == false then
+    local ok, err = pcall(function()
+      local class = pc.CheatClass
+      if not valid(class) then error('the controller names no cheat class') end
+      local manager = StaticConstructObject(class, pc)
+      if not valid(manager) then error('the cheat manager was not made') end
+      made = true
+      pc.CheatManager = manager
+    end)
+    if not ok then log('cheats: none for ' .. who .. ', the game will not know the line: ' .. tostring(err)) end
+  end
+  local ok, err = pcall(fn)
+  if made and not M.clear_cheats(pc) then log('cheats: COULD NOT TAKE BACK the cheat manager of ' .. who) end
+  return ok, err
+end
 -- A console line run server-side as that player; the game's reply goes to its own log. A player
 -- whose character is not in the world yet (still loading in) is skipped: the game's own commands
 -- read the character without checking, and one run that early crashed the host.
 -- done (optional) is called on the game thread with true once the line was sent, false if it was not.
-function M.run_as(pc, line, why, done)
+-- bodyless: run it without a character too. Only for the mod's own clock, frame-rate and autosave lines
+-- as the host, which has no character on the public build.
+function M.run_as(pc, line, why, done, bodyless)
   ExecuteInGameThread(function()
     local body = false
-    pcall(function() body = pc:IsValid() and pc.Pawn:IsValid() end)
+    pcall(function() body = pc:IsValid() and (bodyless or pc.Pawn:IsValid()) end)
     if not body then
       log('console as ' .. why .. ' skipped, not in the world yet: ' .. line)
       if done then done(false) end
@@ -73,7 +96,7 @@ function M.run_as(pc, line, why, done)
     end
     log('console as ' .. why .. ': ' .. line .. ' (game reply lines follow in the game log)')
     local ksl = StaticFindObject('/Script/Engine.Default__KismetSystemLibrary')
-    local ok, err = pcall(function() ksl:ExecuteConsoleCommand(pc:GetWorld(), line, pc) end)
+    local ok, err = M.with_cheats(pc, why, function() ksl:ExecuteConsoleCommand(pc:GetWorld(), line, pc) end)
     if not ok then log('console as ' .. why .. ' failed: ' .. tostring(err)) end
     if done then done(ok) end
   end)

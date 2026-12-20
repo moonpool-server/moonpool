@@ -23,8 +23,10 @@ return {
   -- Page keys move the choice a page of rows (page_rows) at a time.
   page_keys = { PAGE_UP = -1, PAGE_DOWN = 1 },
   page_rows = 7,
-  -- The mouse picks a tab, a row or an action with click_key.
+  -- The mouse picks a tab, a row or an action with click_key; a second click on the same row or action
+  -- within double_click_s seconds sends it, as Enter does.
   click_key = 'LEFT_MOUSE_BUTTON',
+  double_click_s = 0.6,
   -- Alt and a number shows that tab (1 is the first); plain digits stay in the search, as its count.
   tab_number_keys = { 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE' },
   tab_number_modifier = 'ALT',
@@ -108,14 +110,16 @@ return {
   -- The key hints along the bottom: a word and the key in a box.
   -- core: shown always; the rest only after keys_key (F1).
   keys_key = 'F1',
-  hints = { { label = 'Send', key = 'Enter', core = true }, { label = 'Edit first', key = 'Tab', core = true },
+  hints = { { label = 'Send', key = 'Enter, double click', core = true },
+    { label = 'Edit first', key = 'Tab', core = true },
     { label = 'Action', key = 'Ctrl+Left Right' }, { label = 'For', key = 'Ctrl+Up Down' },
     { label = 'Tabs', key = 'Alt 1-7' },
     { label = 'Page', key = 'PgUp PgDn' }, { label = 'Close', key = 'Esc', core = true },
     { label = 'Keys', key = 'F1', core = true } },
-  -- Who an item is for: the player, another player in the game, or everyone. For someone else the
-  -- chosen action's own line is run as them by the server's console (for_others: {word}, {who},
-  -- {line}), so Spawn spawns at each one's own place. everyone_word is the server's word for all players.
+  -- Who an item, or a server command marked per_player (heal), is for: the player, another player in
+  -- the game, or everyone. For someone else the chosen action's own line is run as them by the server's
+  -- console (for_others: {word}, {who}, {line}), so Spawn spawns at each one's own place. everyone_word
+  -- is the server's word for all players.
   max_targets = 8,
   for_others = '{word} @{who} {line}',
   everyone_word = 'all',
@@ -183,6 +187,7 @@ return {
     not_made = 'the game did not create the panel',
     no_part = 'the palette is off: {what}',
     error = 'the palette could not be shown or closed: {error}',
+    cursor = 'the mouse cursor was taken back by the game; shown again',
     gave_back = '{what} was still held after the palette closed; handed back to the game',
     entries = '{items} items, {game} game commands, {server} server commands, {own} own rows, '
       .. '{macros} macros from {from}',
@@ -204,7 +209,6 @@ return {
     controller = 'SN2PlayerController', -- the player in the world; the menus have a controller of their own
     server_cheat = 'SN2PlayerController:ServerCheat', -- named when sending a line fails
     template_prefix = 'Default__',      -- a class's own template object, never a live one
-    last_class = 'CheatManager',        -- the walk up the cheat manager's classes ends here
     widgets = '/Script/UMG.Default__WidgetBlueprintLibrary',
     system = '/Script/Engine.Default__KismetSystemLibrary',
     tree = 'WidgetTree',

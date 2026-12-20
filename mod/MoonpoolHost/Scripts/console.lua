@@ -271,6 +271,12 @@ local function join(tokens, from)
   return table.concat(out, ' ')
 end
 
+local function world_toggle(st, line)
+  local word = lower(tostring(line):match('^%s*(%S+)') or '')
+  for _, t in ipairs(st.cat.world_toggles or {}) do if word == lower(t) then return true end end
+  return false
+end
+
 -- req: {sender = {name, key}, text}; game: {list = function(kind) -> {{id, name, ...}}, host = name}.
 -- Returns {lines = reply lines, runs = {{player, line}}}.
 function M.handle(st, req, game)
@@ -460,8 +466,12 @@ function M.handle(st, req, game)
     local why = refused(st, l)
     if why then say(why); return out end
   end
-  for _, p in ipairs(who) do
-    for _, l in ipairs(lines) do out.runs[#out.runs + 1] = { player = p, line = l } end
+  -- A world toggle (console.json world_toggles) sent for several players would switch on and off again
+  -- with each of them: it runs once.
+  for n, p in ipairs(who) do
+    for _, l in ipairs(lines) do
+      if n == 1 or not world_toggle(st, l) then out.runs[#out.runs + 1] = { player = p, line = l } end
+    end
   end
   say(M.msg(st, 'ran', { count = #out.runs, players = table.concat(who, ', '), lines = table.concat(lines, ' | ') }))
   -- Only the run itself to report: the game's own result (the item arriving) says it.

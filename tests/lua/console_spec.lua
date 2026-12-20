@@ -51,7 +51,9 @@ local data = {
   players = { { id = 'a', name = 'dirtbikr59', eos = '0002', ping = 40 },
               { id = 'b', name = 'Johnny Pappis', eos = '0003', ping = 60 } },
   commands = { { id = 'Give', name = 'Give' }, { id = 'HealMe', name = 'HealMe' },
-               { id = 'ClearSaves', name = 'ClearSaves' } },
+               { id = 'ClearSaves', name = 'ClearSaves' },
+               { id = 'UnlockAllBioAbilities', name = 'UnlockAllBioAbilities' },
+               { id = 'UnlockAllBiomodSlots', name = 'UnlockAllBiomodSlots' } },
   tags = { { id = 'Cheat.FreeBuild', name = 'Cheat.FreeBuild' }, { id = 'Other.Thing', name = 'Other.Thing' } },
 }
 local game = { host = 'SN2 Host', list = function(kind) return data[kind] end }
@@ -75,6 +77,11 @@ check(#r.runs == 4 and r.runs[1].player == 'Johnny Pappis' and r.runs[1].line ==
   '@john h heals Johnny with every line')
 r = run('@all HealMe')
 check(#r.runs == 2, '@all runs for every player')
+for _, toggle in ipairs({ 'UnlockAllBioAbilities', 'unlockallbiomodslots' }) do
+  check(#run('@all ' .. toggle).runs == 1, 'a world toggle for everyone runs once, not once per player: ' .. toggle)
+end
+check(catalog.commands.heal.per_player == true and not catalog.commands.normal.per_player,
+  'heal can be for another player; normal changes the world')
 r = run('@zzz HealMe')
 check(#r.runs == 0 and r.lines[1]:find('zzz', 1, true), 'an unknown player is refused by name')
 
