@@ -68,6 +68,21 @@ powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Moonpool\moonpool.ps
 
 > **A server mod is trusted like your hosting account's password.** It runs as the same user as Steam and the game, so it can read the Steam sign-in, the key that signs your mod list, your Discord webhook and the other secrets in the container. Only install server mods from people you'd hand that account to. Player mods (above) don't get this: they run on players' own PCs.
 
+## Hotbar slots
+
+With a slot mod such as Ultimate Player Tweaks on the server and the player, the server gives each player 10 slots (`TOOLBAR_SLOTS`). The game on the player's PC still draws 8. `MoonpoolHotbar`, which ships with Moonpool, raises that limit to 10; it adds no slots by itself. List it in `plugins.yaml`:
+
+```yaml
+  - name: "MoonpoolHotbar"
+    summary: "Shows all 10 hotbar slots."
+    source: "https://github.com/moonpool-server/moonpool/tree/main/client-mods/MoonpoolHotbar"
+    tier: mandatory
+    version: "1.0"
+    install: { type: local, kind: ue4ss }
+```
+
+Seen working on public build 27219222.
+
 ## Players' loader on experimental builds
 
 On some builds the mod loader needs layout files its release lacks, or the game crashes about ten seconds after start.
