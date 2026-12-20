@@ -112,6 +112,20 @@ def test_without_a_background_the_still_shows_markers_far_from_the_centre() -> N
         assert (tmp / "public" / "theme.css").is_file()
 
 
+def test_the_still_is_wide_enough_for_every_explored_square() -> None:
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("map_chart", SCRIPT)
+    chart = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(chart)
+    world = [-4000, -4000, 4000, 4000]
+    page = {"lifepods": [[0, 0]], "signals": [], "cell_m": 50, "explored": [[0, 0], [1500, -900]]}
+    left, top, right, bottom = chart.focus(page, world)
+    assert left <= 0 and right >= 1550 and top <= -900 and bottom >= 50
+    page["explored"] = None  # players kept off the map: only the lifepod to go by
+    left, top, right, bottom = chart.focus(page, world)
+    assert right - left == chart.FOCUS_MIN_M
+
+
 def test_signals_show_after_the_delay_and_can_be_kept_off() -> None:
     with tempfile.TemporaryDirectory() as d:
         tmp = Path(d)

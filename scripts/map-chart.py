@@ -269,12 +269,14 @@ def union(items):
 
 
 def focus(page, world):
-    """Where the action is: the lifepods and signals with room around them, at least FOCUS_MIN_M
+    """Where the action is: the lifepods, signals and explored squares with room around them, at least FOCUS_MIN_M
     across and twice as wide as tall, kept inside the world. None when there are none, so the
     still shows the whole world."""
     pts = [(x, y) for x, y in page["lifepods"]] + [(s[0], s[1]) for s in page.get("signals", [])]
     if not pts:
         return None
+    cell = page.get("cell_m", CELL_M)
+    pts += [(x + d, y + d) for x, y in page.get("explored") or [] for d in (0, cell)]
     wl, wr = min(world[0], world[2]), max(world[0], world[2])
     wt, wb = min(world[1], world[3]), max(world[1], world[3])
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
