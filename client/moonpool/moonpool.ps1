@@ -43,11 +43,14 @@ param(
   [switch]$NoShortcuts,
   # For tests: how long the game may take to appear after the launch, and a smaller unpack limit.
   [int]$StartWait = 180,
+  # For tests: how long an open game may take to close.
+  [int]$CloseWait = 60,
   # How long to wait for a server that is still opening its world (no session in its mod list yet).
   [int]$SessionWait = 180,
   [long]$UnpackLimit = 0,
-  # For tests: replace the running-game check, the launch and the pages opened.
+  # For tests: replace the running-game check, how the game is closed, the launch and the pages opened.
   [scriptblock]$IsGameRunning,
+  [scriptblock]$CloseGame,
   [scriptblock]$Launch,
   [scriptblock]$OpenFriend,
   [scriptblock]$OpenPage,
@@ -589,6 +592,24 @@ function Test-GameRunning {
   return $false
 }
 
+# Mods load only as the game starts, so a game that is already open has to start again to get them.
+# It is asked to close as its own X button does, never killed.
+function Close-RunningGame {
+  $text = "Subnautica 2 is already open. Mods load only when it starts, so Moonpool has to close it and start it again, then joins the server.`n`nPlaying in a world of your own? Save it first."
+  if ($Approve) { $yes = & $Approve $text } else { $yes = Show-Question $text 'Restart Subnautica 2 with mods?' 'Restart with mods' 'Cancel' }
+  if (-not $yes) { Fail 'you kept the open game; nothing changed' 3 }
+  Set-Status 'Closing Subnautica 2'
+  if ($CloseGame) { & $CloseGame }
+  else { Get-Process -Name $GameProcessNames -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow() } }
+  $until = [DateTime]::UtcNow.AddSeconds($CloseWait)
+  while (Test-GameRunning) {
+    if ([DateTime]::UtcNow -gt $until) { Fail 'Subnautica 2 did not close; close it yourself and press Play with mods again (no mods were changed)' 2 }
+    if ($script:Ui) { [Windows.Forms.Application]::DoEvents() }
+    Start-Sleep -Milliseconds 500
+  }
+  Say 'closed Subnautica 2 to start it again with mods'
+}
+
 function Get-DefaultSteamRoot {
   $reg = Get-ItemProperty -Path 'HKCU:\Software\Valve\Steam' -Name SteamPath -ErrorAction SilentlyContinue
   if ($reg -and $reg.SteamPath) { return ($reg.SteamPath -replace '/', '\') }
@@ -967,11 +988,11 @@ function Switch-MoonpoolMods([bool]$On) {
 }
 
 # One launcher at a time for this Windows user in any session, from turning the mods on until they are off again.
-function Enter-Lock {
+function Enter-Lock([bool]$Closed = $false) {
   $name = 'Global\moonpool-launcher-' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
   $lock = New-Object Threading.Mutex($false, $name)
-  # A run started by Change mods waits a little for the run it replaces to finish closing.
-  $wait = 0; if ($Choose) { $wait = 60000 }  # longer than the old run's turning its mods off (up to 20 s)
+  # A run started by Change mods, or one that just closed the game, waits a little for the run before it to finish.
+  $wait = 0; if ($Choose -or $Closed) { $wait = 60000 }  # longer than the old run's turning its mods off (up to 20 s)
   try { $held = $lock.WaitOne($wait) } catch [Threading.AbandonedMutexException] { $held = $true }
   if (-not $held) {
     # A second click on the link while the first launcher's window is up: that window comes forward and no second one opens.
@@ -1541,7 +1562,9 @@ function Invoke-Join {
   }
   Open-Window
   if (Update-Launcher) { return }
-  Enter-Lock
+  $closed = Test-GameRunning
+  if ($closed) { Close-RunningGame }
+  Enter-Lock $closed
   if (Test-GameRunning) { Fail 'Subnautica 2 is running; close it and start this again (nothing was changed)' 2 }
   # On here, so the ledger finds every file where it was placed, and off again when this run ends,
   # which also clears what a launcher that died left on.
