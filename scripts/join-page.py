@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from jinja2 import FileSystemLoader, StrictUndefined, TemplateError, select_autoescape
@@ -50,6 +51,29 @@ def map_facts(public):
              count(len(page.get("lifepods") or []), "lifepod", "lifepods"),
              count(len(page.get("signals") or []), "signal", "signals")]
     return [x for x in parts if x]
+
+
+def version_rows(manifest, public, branch, build):
+    """The page's version strip, as {label, value, warn}; a value the server can't read is left out."""
+    rows = []
+
+    def row(label, value, warn=False):
+        if value:
+            rows.append({"label": label, "value": value, "warn": warn})
+
+    when = steamfile.get(manifest, "LastUpdated")
+    if build and when.isdigit() and int(when):
+        day = time.gmtime(int(when))
+        row("Game build", f"{build} \u00b7 {day.tm_mday} {time.strftime('%b', day)}")
+    else:
+        row("Game build", build)
+    row("Branch", branch[:1].upper() + branch[1:], branch not in ("", "public"))
+    loader = read_json(public / "mods.json", {})
+    loader = loader.get("ue4ss") if isinstance(loader, dict) else None
+    found = re.match(r"UE4SS_v([0-9]+(?:\.[0-9]+)*(?:-[0-9]+)?)", str(loader.get("asset") or "")) if isinstance(loader, dict) else None
+    row("Mod loader", f"UE4SS {found.group(1)}" if found else "")
+    row("Moonpool", os.environ.get("MOONPOOL_VERSION") or "")
+    return rows
 
 
 def render_join(search, values):
@@ -141,6 +165,7 @@ def main():
     banner = publish_banner(data / "templates", public)
     values = dict(world=os.environ.get("WORLD_NAME") or "Subnautica 2 server", join=join, friend=friend, refresh=refresh, banner=banner,
                   modnote=modnote, mod_action=mod_action, mod_list=mod_list, mods_published=published, build=build, branch=branch, branch_label=branch[:1].upper() + branch[1:],
+                  versions=version_rows(manifest, public, branch, build), updating=steamfile.update_pending(manifest),
                   map=map_still(public), map_facts=map_facts(public))
     shipped = str(HERE.parent / "web")
     values["theme"] = publish_theme(data, public, shipped)

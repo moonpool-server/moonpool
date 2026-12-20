@@ -117,6 +117,9 @@ COPY NOTICE LICENSE /opt/sn2/
 # hadolint ignore=DL3066
 USER container
 WORKDIR /home/container
+# Shown on the join page; empty leaves that entry out.
+ARG MOONPOOL_VERSION=
+ENV MOONPOOL_VERSION=${MOONPOOL_VERSION}
 ENV SN2_IN_CONTAINER=1 \
     USER=container \
     HOME=/home/container \

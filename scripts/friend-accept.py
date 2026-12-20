@@ -34,6 +34,7 @@ import struct
 import sys
 import tempfile
 import time
+import urllib.parse
 
 import requests
 
@@ -239,18 +240,25 @@ def accept_pending(cookies: dict[str, str], dry_run: bool = False,
 API = "https://api.steampowered.com"
 
 
+def session_token(cookies: dict[str, str]) -> str:
+    """The access token in steamLoginSecure ("<steamid64>||<token>", URL-encoded), or ""."""
+    value = urllib.parse.unquote(cookies.get("steamLoginSecure", ""))
+    _, sep, tok = value.partition("||")
+    return tok if sep and re.fullmatch(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", tok) else ""
+
+
 def own_lobby(cookies: dict[str, str], steamid: str) -> str:
     """The account's current Steam lobby id (decimal), or "" when it is in none.
 
-    What Steam's own web friends list reads: IPlayerService/GetPlayerLinkDetails, with the
-    web API token the community session hands out (pointssummary/ajaxgetasyncconfig).
-    ISteamUser/GetPlayerSummaries refuses that token (HTTP 400). Used on the public branch,
-    whose game log masks the id (Lobby[0x18...B694]).
+    What Steam's own web friends list reads: IPlayerService/GetPlayerLinkDetails, with the access
+    token inside the steamLoginSecure cookie ("<steamid>||<token>", audience web). The endpoint that
+    used to hand out a separate token (pointssummary/ajaxgetasyncconfig) only redirects since
+    December 2026. ISteamUser/GetPlayerSummaries refuses these tokens (HTTP 400). Used on the public
+    branch, whose game log masks the id (Lobby[0x18...B694]).
     """
-    cfg = json.loads(_req("/pointssummary/ajaxgetasyncconfig", cookies) or b"{}")
-    tok = (cfg.get("data") or {}).get("webapi_token")
+    tok = session_token(cookies)
     if not tok:
-        raise ValueError("the community session handed out no web API token")
+        raise ValueError("the community session cookie carries no access token")
     r = _get(f"{API}/IPlayerService/GetPlayerLinkDetails/v1/", params={"access_token": tok, "steamids[0]": steamid})
     acc = (r.json().get("response", {}).get("accounts") or [{}])[0]
     lobby = str((acc.get("private_data") or {}).get("lobby_steam_id") or "")

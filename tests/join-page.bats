@@ -56,7 +56,7 @@ YAML
   before=$(cat "$DATA_DIR/run/mod-stats.json")
   run render
   [ "$status" -eq 0 ]
-  [[ "$output" == *'4,321 on GitHub'* ]]
+  [[ "$output" == *'★ 4,321'* ]]
   [ "$(cat "$DATA_DIR/run/mod-stats.json")" = "$before" ]
 }
 
@@ -86,9 +86,9 @@ JSON
   [[ "${output%%Join without mods*}" == *'Play with mods</a>'* && "$output" == *'href="steam://joinlobby/'*'>Join without mods</a>'* ]]
   [[ "$output" != *'http-equiv="refresh"'* && "$output" != *'location.href'* && "$output" != *'location.assign'* ]]
   # A click says at once what should open; the install steps show only if the page still has focus.
-  [[ "$output" == *'id="opening" hidden'*'id="nothing" hidden'*'Still waiting?'* ]]
-  [[ "$output" == *'Voice</a></span><span class="facts"><span class="ver">1.2</span><span class="tag req">required</span></span></div><span class="about">Voice chat.</span></li>'* ]]
-  [[ "$output" == *'nexusmods.com'* && "$output" == *'<span class="tag">optional</span><span class="tag">download from its page</span>'* ]]
+  [[ "$output" == *'id="opening" hidden'*'id="nothing" hidden'*'Nothing opened?'* ]]
+  [[ "$output" == *'Voice</a></span><span class="ver">1.2</span><span class="tag req">required</span><span class="about">Voice chat.</span></li>'* ]]
+  [[ "$output" == *'nexusmods.com'* && "$output" == *'<span class="tag">optional</span><span class="meta">download from its page</span>'* ]]
 }
 
 @test "an empty published list is a plain page that joins by itself" {
@@ -211,5 +211,5 @@ PY
   run render
   [ "$status" -eq 0 ]
   [[ "$output" == *'<title>Join Slot1 · Subnautica 2</title>'* ]]
-  [[ "$output" == *'<p class="readout"><span class="game">Subnautica 2</span>'*'<h1>Join Slot1</h1>'* ]]
+  [[ "$output" == *'<p class="readout">Subnautica 2</p><h1>Join Slot1</h1>'* ]]
 }

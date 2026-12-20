@@ -1882,19 +1882,18 @@ stub_discord() {
   [ "$(jq -c '.allowed_mentions' <<<"$body")" = '{"parse":[]}' ]
   card=$(jq -c '.components[0]' <<<"$body")
   head=$(jq -r '.components[0].content' <<<"$card")
-  [[ $head == '## 🌊 Deep Blue'$'\n''🟢 **Open** since <t:1700000000:R> · **1** aboard'* ]]
+  [[ $head == '## 🌊 Deep Blue'$'\n''🟢 **Open** · **1** aboard'* ]]
   [[ $card != *"hosted by"* ]]
   [[ $card == *"• Alice"* ]]
   [[ $card == *"steamcommunity.com/profiles/76561197960266728"* ]]
-  [[ $card == *"add **Reef Keeper**"* && $card == *"code **1000**"* && $card == *"**Xbox** add code **ABCD-1234**"* ]]
+  [[ $card == *"Add **Reef Keeper**"* && $card == *"code **1000**"* && $card == *"**Xbox** add code **ABCD-1234**"* ]]
   [[ $card != *"How to join"* ]]
   [[ $body != *"Sonar"* ]]
   # The steps sit once under every world, so a board of two doesn't repeat them.
   [ "$(jq -r '.components | length' <<<"$body")" -eq 2 ]
   how=$(jq -r '.components[-1].content' <<<"$body")
   # Short, with the full steps one click away on the join page.
-  [[ $how == *"How to join"* && $how == *"[join page](https://play.example/join)"* ]]
-  [[ $how == *"Xbox / Game Pass"* && $how == *"background audio"* ]]
+  [[ $how == *"Xbox / Game Pass"* ]]
   [[ $how == *"not affiliated with Unknown Worlds, KRAFTON or Valve"* ]]
   [ "$(printf '%s
 ' "$how" | wc -l)" -le 5 ]
@@ -1918,7 +1917,7 @@ stub_discord() {
   [[ $body != *depth* && $body != *mapgenie* && $body != *'"x"'* ]]
 }
 
-@test "one card names all five states and gives each a since time" {
+@test "one card names all five states, and says since when for every one but Open" {
   command -v jq >/dev/null || skip "jq not installed"
   welcome_env
   for state in up starting waiting updating down; do
@@ -1927,7 +1926,8 @@ stub_discord() {
     body=$(SN2_NOW=1700000000 python3 "$DN" --dry-run status | grep '^{')
     head=$(jq -r '.components[0].components[0] | (.content // .components[0].content)' <<<"$body")
     case $state in up) word=Open ;; starting) word=Starting ;; waiting) word="Not hosting" ;; updating) word=Updating ;; *) word=Down ;; esac
-    [[ $head == *"**$word** since <t:1700000000:R>"* ]]
+    if [ "$state" = up ]; then [[ $head == *"**Open** ·"* && $head != *since* ]]
+    else [[ $head == *"**$word** since <t:1700000000:R>"* ]]; fi
   done
 }
 

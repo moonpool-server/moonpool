@@ -41,6 +41,8 @@ services:
     build:
       context: .
       target: panel
+      args:
+        MOONPOOL_VERSION: "${MOONPOOL_VERSION:-}"
     # SN2_IMAGE names an image you built elsewhere; the default is this local build.
     image: "${SN2_IMAGE:-moonpool:panel}"
     container_name: "${SN2_CONTAINER_NAME:-moonpool}"

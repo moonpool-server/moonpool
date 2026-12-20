@@ -216,6 +216,12 @@ The order matters: `.env` names the game branch, and a world loads only on its o
 - `RESTART_CRON` restarts the game only and never updates it. When the card shows a build players can't join on, run `bin/moonpool server restart`: it warns players, counts down and recreates the container (`--now` skips the countdown).
 - `AUTO_UPDATE=false` only stops Moonpool asking Steam to validate the game. Steam can still update it.
 
+The join page shows a Moonpool version if the image was built with one:
+
+```sh
+MOONPOOL_VERSION=$(git describe --tags) docker compose up -d --build
+```
+
 A new build hosts only if the mod loader works on it:
 
 | Branch | What you do |
@@ -270,6 +276,17 @@ Two files in the data volume, both able to call anything in `bin/moonpool`:
 
 For mentions on important alerts, set `DISCORD_ALERT_ROLE_ID` to an opt-in role's id.
 
+| Card says | When |
+|---|---|
+| Open | the world is hosted |
+| Starting | the game is starting, or the server booted in the last 10 minutes |
+| Updating | the game is stopped and Steam has a newer build to install |
+| Restarting | a restart was asked for |
+| Not hosting | the game has run `STARTING_MAX` seconds (600) without opening its world |
+| Down | none of the above |
+
+While the world is open and Steam has a newer build waiting, the card and the join page say so.
+
 ## Outside check
 
 The Discord alerts come from inside the container, so they can't report the PC, WSL or Docker being down. A check from another machine covers that. The public mod list is enough:
@@ -312,7 +329,7 @@ docker compose cp join.html.j2 sn2:/home/container/templates/join.html.j2
 ```
 
 - `templates/theme.css`: every colour, font, size and edge of the join page, map page and map still. Pages pick it up on refresh.
-- `templates/join.html.j2`: the join page. A copy that fails to render is logged and the shipped page used. It gets `world`, `join`, `friend`, `refresh`, `banner`, `modnote` (the launcher button and the mod list), `mod_action` and `mod_list` (the same, split), `mods_published`, `build`, `branch`, `branch_label`, `map` (the map still, or empty when the map is off; the page then embeds `map.html?embed=1`), `map_facts` (such as `15 min behind`, `2 players`), `game` (`GAME_NAME`, or Subnautica 2) and `theme` (a fingerprint; link `theme.css?{{ theme }}`).
+- `templates/join.html.j2`: the join page. A copy that fails to render is logged and the shipped page used. It gets `world`, `join`, `friend`, `refresh`, `banner`, `modnote` (the launcher button and the mod list), `mod_action` and `mod_list` (the same, split), `mods_published`, `build`, `branch`, `branch_label`, `map` (the map still, or empty when the map is off; the page then embeds `map.html?embed=1`), `map_facts` (such as `15 min behind`, `2 players`), `versions` (the version strip, each with `label`, `value`, `warn`), `updating` (Steam has a newer game build than the installed one), `game` (`GAME_NAME`, or Subnautica 2) and `theme` (a fingerprint; link `theme.css?{{ theme }}`).
 - `templates/banner.png` (or `.jpg`, `.jpeg`, `.webp`, `.gif`): a picture at the top of the join page, served as is.
 - `templates/map.html`, from `web/map.html`: a whole page you own, scripts included.
 - `card.yaml`, from [examples/card.example.yaml](../examples/card.example.yaml): the Discord card's wording. Layout and buttons stay. A bad line is logged and the shipped one kept.

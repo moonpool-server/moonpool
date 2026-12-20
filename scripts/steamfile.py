@@ -38,6 +38,13 @@ def get(path, key):
     return "" if hit is None else str(hit)
 
 
+def update_pending(path):
+    """True while Steam's app manifest says the installed game is out of date (StateFlags bit 2,
+    update required), whether or not Steam has started on it."""
+    flags = get(path, "StateFlags")
+    return flags.isdigit() and bool(int(flags) & 2)
+
+
 def account(path):
     users = load(path).get("users")
     users = {sid: {k.lower(): v for k, v in row.items()} for sid, row in (users if isinstance(users, dict) else {}).items()
