@@ -219,6 +219,13 @@ try {
   $r = Invoke-Join $w -Game "Copy-Item -LiteralPath '$ini' -Destination '$during'"
   Check ($r.Code -eq 0 -and (Text $during) -eq $own -and (Text $ini) -eq $own) "the player's own values are left alone, during and after (got: $(Text $during))"
   Remove-Item -LiteralPath (Join-Path $w.Game 'Subnautica2\Saved') -Recurse -Force
+  $cfg = Join-Path $w.Root 'Subnautica2\Saved\Config\Windows'  # the tests' AppData, where the public build reads
+  New-Item -ItemType Directory -Path $cfg -Force | Out-Null
+  $ini = Join-Path $cfg 'Engine.ini'
+  [IO.File]::WriteAllText($ini, $mine)
+  $r = Invoke-Join $w -Game "Copy-Item -LiteralPath '$ini' -Destination '$during'"
+  Check ($r.Code -eq 0 -and (Text $during) -match 'BackgroundBatchSize=100' -and (Text $during) -match 'ConfiguredInternetSpeed=300000' -and (Text $ini) -eq $mine) "the same in the player's AppData, where the public build keeps its settings (got: $(Text $during))"
+  Remove-Item -LiteralPath (Join-Path $w.Root 'Subnautica2') -Recurse -Force
 
   Write-Host "started from PowerShell 7, whose module folders come first, the launcher still finds Windows PowerShell's own"
   $pwshHome = $null
