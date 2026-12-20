@@ -584,6 +584,8 @@ def do_stop_game():
     rd = Path(run_dir())
     rd.mkdir(parents=True, exist_ok=True)
     (rd / "stopped").touch()
+    # A restart clears "stopped" within seconds, before the watcher's next look; this one stays and ages out.
+    (rd / "planned-stop").touch()
     pid = (rd / "game.pid").read_text().strip() if (rd / "game.pid").is_file() else ""
     if pid.isdigit():
         try:
@@ -605,7 +607,7 @@ def do_host(args):
         if not valid_save(save):
             usage_error("save names are letters, digits, _ and - only")
         (Path(control_dir()) / "SAVE_SELECT").write_text(save + "\n", encoding="utf-8")
-    # Said first, so the watcher reads the stop as a planned restart, never an outage.
+    # Said first, so players are warned and the world is saved before the stop.
     if not now and session_up():
         rc, _ = run_helper("restart-warning.sh", "run", f"re-hosting on {save or 'the default save'}", capture=False)
         if rc != 0:

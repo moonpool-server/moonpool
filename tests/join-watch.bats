@@ -120,10 +120,79 @@ FAILED='LogOnlineSession: Warning: EOS: [FOnlineSessionEOS::ReassertLobbyOwnersh
   grep -q 'nobody is on: re-hosting' "$DATA_DIR/logs/join_watch.log"
 }
 
+@test "lobby ownership lost again on the fresh start: three re-hosts in the window, then a new window" {
+  # lobby_lost as shipped, called straight: the harness above does not reliably deliver later lines.
+  export OUT="$BATS_TEST_TMPDIR/out" CALLS="$BATS_TEST_TMPDIR/calls"; : >"$CALLS"
+  stamp() { echo now; }
+  names() { :; }
+  moonpool() { echo "$*" >>"$CALLS"; }
+  date() { echo "$clock"; }
+  eval "$(sed -n '/^REHOST_GAP_S=/,/^}/p' "$BATS_TEST_DIRNAME/../scripts/join-watch.sh")"
+  clock=1700000000
+  for _ in 1 2 3 4; do lobby_lost; clock=$((clock + 80)); done
+  wait
+  [ "$(grep -c '^server host --now$' "$CALLS")" -eq 3 ]
+  [ "$(grep -c 'still failing after 3 re-hosts' "$OUT")" -eq 1 ]
+  clock=1700000900
+  lobby_lost; wait
+  [ "$(grep -c '^server host --now$' "$CALLS")" -eq 4 ]
+}
+
 @test "lobby ownership lost with players on: logged, no re-host" {
   run_watcher_with_log_lines '["Diver"]' "$FAILED"
   [ ! -e "$DATA_DIR/moonpool.calls" ]
   grep -q 'with players on: not re-hosting' "$DATA_DIR/logs/join_watch.log"
+}
+
+# The watcher sees the game up, then gone. $1 runs just before the game goes. Records every Discord call.
+run_watcher_through_a_stop() {
+  local b="$BATS_TEST_TMPDIR/bin" t="$BATS_TEST_TMPDIR/tools" watcher children
+  export DATA_DIR="$BATS_TEST_TMPDIR/data" SN2_CONTROL_DIR="$BATS_TEST_TMPDIR/data/control" HOST_NAME='SN2 Host'
+  export UE_LOG="$DATA_DIR/game.log" JOIN_WATCH_LOG="$DATA_DIR/game.log" PATH="$t:$PATH"
+  mkdir -p "$b" "$t" "$SN2_CONTROL_DIR" "$DATA_DIR/run" "$DATA_DIR/logs"; : >"$UE_LOG"
+  cp "$BATS_TEST_DIRNAME/../scripts/join-watch.sh" "$b/"
+  # common.sh as shipped, with the game's pid read from a file this test controls.
+  # shellcheck disable=SC2016 # expanded when the watcher calls it
+  { cat "$BATS_TEST_DIRNAME/../scripts/common.sh"; printf '\ngame_pid() { cat "$DATA_DIR/fake.pid" 2>/dev/null; }\n'; } >"$b/common.sh"
+  for helper in join-page.py map-chart.py friend-accept.py; do printf 'import sys\nsys.exit(0)\n' >"$b/$helper"; done
+  printf 'import os, sys\nopen(os.environ["DATA_DIR"] + "/notify.calls", "a").write(" ".join(sys.argv[1:]) + "\\n")\n' >"$b/discord-notify.py"
+  for helper in save-stage.sh steam-config.sh; do printf '#!/bin/sh\nexit 0\n' >"$b/$helper"; chmod +x "$b/$helper"; done
+  printf '#!/bin/sh\n/bin/sleep .05\n' >"$t/sleep"
+  printf '#!/bin/sh\nexit 0\n' >"$t/x11vnc"
+  cat >"$t/grep" <<'SH'
+#!/bin/sh
+if [ "${1:-}" = -a ] && [ "${2:-}" = --line-buffered ]; then shift 2; set -- -a "$@"; fi
+exec /bin/grep "$@"
+SH
+  chmod +x "$t/"*
+  echo 999999 >"$DATA_DIR/fake.pid"
+  "$b/join-watch.sh" & watcher=$!
+  /bin/sleep 2
+  "$1"
+  rm -f "$DATA_DIR/fake.pid"
+  /bin/sleep 2
+  children=$(pgrep -P "$watcher" 2>/dev/null || true)
+  while IFS= read -r child; do [ -z "$child" ] || kill "$child" 2>/dev/null || true; done <<<"$children"
+  kill "$watcher" 2>/dev/null || true
+  wait "$watcher" || true
+  cat "$DATA_DIR/notify.calls"
+}
+restart_by_moonpool() { SN2_IN_CONTAINER=1 SN2_RUN_DIR="$DATA_DIR/run" SN2_RESTART_WAIT=0 "$BATS_TEST_DIRNAME/../bin/moonpool" server host --now; }
+old_planned_stop() { touch -d "@$(($(date +%s) - 600))" "$DATA_DIR/run/planned-stop"; }
+
+@test "a restart by moonpool posts no outage, though its stop flag is gone before the watcher looks" {
+  run_watcher_through_a_stop restart_by_moonpool
+  [ ! -e "$DATA_DIR/run/stopped" ]
+  [ "$(cat "$DATA_DIR/discord/override")" = restarting ]
+  run ! grep -q '^event outage' "$DATA_DIR/notify.calls"
+}
+
+@test "a game that dies by itself posts an outage, also when the last planned stop is old" {
+  run_watcher_through_a_stop true
+  [ "$(grep -c '^event outage' "$DATA_DIR/notify.calls")" -eq 1 ]
+  rm -rf "$DATA_DIR"
+  run_watcher_through_a_stop old_planned_stop
+  [ "$(grep -c '^event outage' "$DATA_DIR/notify.calls")" -eq 1 ]
 }
 
 # mod_never_started with ps stubbed to report how long the game has run ($1 seconds).
