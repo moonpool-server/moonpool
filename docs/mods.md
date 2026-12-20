@@ -42,7 +42,7 @@ flowchart LR
 - Mods are on only while the game the launcher started is running. If the launcher is killed mid-game, they stay on until its next run or the "Subnautica 2 (without Moonpool mods)" shortcut.
 - The player's own mods are left alone, except a `UE4SS_Signatures` folder the server didn't send, which is moved aside while Moonpool's mods are on.
 - A mod loader installed another way is replaced only after asking, with a copy in `%LOCALAPPDATA%\Moonpool-replaced`.
-- Two settings go into the game's `Engine.ini` for the session and come out when the game closes; a value the player set is kept. `r.ShaderPipelineCache.BackgroundBatchSize=100` shortens the shader wait before joining (about 3 minutes to 7 seconds on one PC), and `ConfiguredInternetSpeed`/`ConfiguredLanSpeed=300000` speed up loading.
+- Two settings go into the game's `Engine.ini` for the session and come out when the game closes; a value the player set is kept. `r.ShaderPipelineCache.BackgroundBatchSize=100` shortens the shader wait before joining (171 seconds to 6 on one laptop, public build 27219222), and `ConfiguredInternetSpeed`/`ConfiguredLanSpeed=300000` speed up loading.
 - Steam only: Xbox and Game Pass players join without mods.
 
 Player logs: the "Subnautica 2 (collect logs for the host)" Start menu shortcut, or `moonpool.ps1 -CollectLogs`, puts one zip on the Desktop.
