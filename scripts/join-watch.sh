@@ -67,6 +67,9 @@ else
   rm -f "$RUN_DIR/mod-session.json"
 fi
 
+# Moonpool itself stopped the game in the last 3 minutes. Older than that, a stop is not explained by it.
+planned_stop() { [ -n "$(find "$RUN_DIR/planned-stop" -mmin -3 2>/dev/null)" ]; }
+
 # Every 30 s: stage a save, read players, follow up/stopped, backups and updates.
 # Every minute: metrics, status card, viewer line. Every 5 minutes: a heartbeat.
 heartbeat() {
@@ -82,6 +85,11 @@ heartbeat() {
       # down after a new crash report folder (the engine's Saved/Crashes) is a crash.
       if [ "$now" = up ]; then python3 "$NOTIFY" event up; : >"$RUN_DIR/up-since"
       elif grep -qxE 'updating|restarting' "$DATA_DIR/discord/override" 2>/dev/null || [ -f "$STOP_FLAG" ]; then
+        python3 "$NOTIFY" status
+      elif planned_stop; then
+        # No alert; the card says Restarting until the game is up, or for 10 minutes.
+        mkdir -p "$DATA_DIR/discord"
+        echo restarting >"$DATA_DIR/discord/override"; echo $(($(date +%s) + 600)) >"$DATA_DIR/discord/override.expires"
         python3 "$NOTIFY" status
       elif [ -n "$(find "$GAME_DIR/Subnautica2/Saved/Crashes" -mindepth 1 -maxdepth 1 -newer "$RUN_DIR/up-since" 2>/dev/null | head -1)" ]; then
         python3 "$NOTIFY" event outage "the game stopped unexpectedly"
@@ -114,6 +122,7 @@ heartbeat() {
     if [ -n "$pid" ] && [ -f "$HOST_ARMED_FILE" ] && [ ! -f "$STOP_FLAG" ] && mod_never_started "$pid"; then
       if [ $(($(date +%s) - mod_restart_at)) -ge "${MOD_RESTART_GAP_S:-1800}" ]; then
         mod_restart_at=$(date +%s)
+        : >"$RUN_DIR/planned-stop"
         kill "$pid" 2>/dev/null
         echo "[$(stamp)] host mod never started (no readiness report ${MOD_START_GRACE_S:-600}s after launch): game stopped for the supervisor to start again" >>"$OUT"
       elif [ "$mod_stuck_said" != "$mod_restart_at" ]; then
@@ -205,21 +214,25 @@ heartbeat &
 trap 'kill $! 2>/dev/null' EXIT
 
 # An Epic timeout while the host takes ownership of its lobby leaves a session that looks hosted but
-# that no one can find: the game's lobby lookup answers 404. With nobody on, the game re-hosts, at
-# most once per REHOST_GAP_S; with players on it is only logged, since a re-host would drop them.
-# Tested: the re-host with nobody on and the log-only case with players on (tests/join-watch.bats).
-# Not tested: the gap itself; the bats harness can't feed a second log line reliably.
+# that no one can find: the game's lobby lookup answers 404. The request goes out as the world
+# finishes loading, and the timeout counts the seconds the game was frozen by that load, so a fresh
+# start can fail the same way. With nobody on, the game re-hosts, at most REHOST_TRIES times in
+# REHOST_GAP_S; with players on it is only logged, since a re-host would drop them.
 REHOST_GAP_S=${REHOST_GAP_S:-900}
-rehost_at=0
+REHOST_TRIES=${REHOST_TRIES:-3}
+rehost_at=0 rehosts=0
 lobby_lost() {
   local now
   now=$(date +%s)
   if [ -n "$(names)" ]; then
     echo "[$(stamp)] lobby ownership failed with players on: not re-hosting; new joins may fail until the next restart" >>"$OUT"
-  elif [ $((now - rehost_at)) -lt "$REHOST_GAP_S" ]; then
-    echo "[$(stamp)] lobby ownership failed again within ${REHOST_GAP_S}s of a re-host: not re-hosting" >>"$OUT"
+    return
+  fi
+  if [ $((now - rehost_at)) -ge "$REHOST_GAP_S" ]; then rehost_at=$now; rehosts=0; fi
+  if [ "$rehosts" -ge "$REHOST_TRIES" ]; then
+    echo "[$(stamp)] lobby ownership still failing after $rehosts re-hosts in ${REHOST_GAP_S}s: not re-hosting; joins may fail until the next restart" >>"$OUT"
   else
-    rehost_at=$now
+    rehosts=$((rehosts + 1))
     echo "[$(stamp)] lobby ownership failed and nobody is on: re-hosting" >>"$OUT"
     moonpool server host --now </dev/null >/dev/null 2>&1 &
   fi
