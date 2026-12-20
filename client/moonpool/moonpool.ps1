@@ -926,8 +926,10 @@ $SessionIni = @(
 )
 function Switch-ShaderWarmup([bool]$On, $Ledger) {
   $roots = @($Ledger.files.Keys | ForEach-Object { if ($_ -match '^(.*\\Subnautica2)\\(Binaries|Content)\\') { $Matches[1] } } | Sort-Object -Unique)
-  foreach ($root in $roots) {
-    $dir = Join-Path $root 'Saved\Config\Windows'
+  # The public build keeps its settings under the player's AppData, the experimental one in the game folder.
+  $dirs = @($roots | ForEach-Object { Join-Path $_ 'Saved\Config\Windows' })
+  if ($roots.Count -gt 0) { $dirs += Join-Path $env:LOCALAPPDATA 'Subnautica2\Saved\Config\Windows' }
+  foreach ($dir in $dirs) {
     if (-not (Test-Path -LiteralPath $dir)) { continue }  # the game has not run yet; it has nothing to hold
     $ini = Join-Path $dir 'Engine.ini'
     try {
