@@ -34,26 +34,27 @@ def read_stats(path: str) -> dict:
     return mods if isinstance(mods, dict) else {}
 
 
-def stats_of(s: object) -> dict | None:
-    """A mod's public numbers for the page ('★ 214 on GitHub · updated 8 Nov 2026 · by someone'), or None."""
+def stats_of(s: object) -> list[str]:
+    """A mod's author and public numbers for the page (['by someone', '214 stars', 'updated 8 Nov 2026'])."""
     if not isinstance(s, dict):
-        return None
+        return []
     try:
         if s.get("site") == "github":
-            out = {"stars": f"{int(s['stars']):,}", "downloads": ""}
+            count = int(s["stars"])
+            number = f"\u2605 {count:,}" if count else ""
         elif s.get("site") == "curseforge":
-            out = {"stars": "", "downloads": f"{int(s['downloads']):,}"}
+            number = f"{int(s['downloads']):,} downloads"
         else:
-            return None
+            return []
     except (KeyError, TypeError, ValueError):
-        return None
+        return []
     try:
         day = datetime.date.fromisoformat(str(s.get("updated") or ""))
-        out["updated"] = f"{day.day} {day:%b %Y}"
+        updated = f"updated {day.day} {day:%b %Y}"
     except ValueError:
-        out["updated"] = ""
-    out["by"] = str(s.get("by") or "")
-    return out
+        updated = ""
+    by = str(s.get("by") or "")
+    return [x for x in (f"by {by}" if by else "", number, updated) if x]
 
 
 def fetched_summary(s: object) -> str:
@@ -97,20 +98,20 @@ def render(plugins: list, manifest: dict, address: str = "", stats: dict | None 
         pub = published.get(name) or {}
         source = pub.get("source") or {}
         link = str(p.get("source") or source.get("page") or "")
-        notes = ["required"] if str(p.get("tier", "optional")).lower() == "mandatory" else ["optional"]
-        if p.get("default", True) is False and notes == ["optional"]:
+        required = str(p.get("tier", "optional")).lower() == "mandatory"
+        notes = []
+        if p.get("default", True) is False and not required:
             notes.append("off by default")
         if pub.get("native"):
             notes.append("native code")
-        if source.get("type") == "local":
-            notes.append("server's copy")
         if not pub:
             notes.append("install it yourself")
-        elif not source.get("url"):
+        elif source.get("type") != "local" and not source.get("url"):
             notes.append("download from its page")
         return {"name": name, "link": link if link.lower().startswith(("https://", "http://")) else "",
-                "version": str(p.get("version") or pub.get("version") or ""), "notes": notes,
-                "summary": str(p.get("summary") or pub.get("summary") or fetched_summary(stats.get(name))), "stats": stats_of(stats.get(name))}
+                "version": str(p.get("version") or pub.get("version") or ""), "required": required,
+                "summary": str(p.get("summary") or pub.get("summary") or fetched_summary(stats.get(name))),
+                "meta": stats_of(stats.get(name)) + notes}
 
     env = SandboxedEnvironment(loader=FileSystemLoader(Path(__file__).resolve().parent.parent / "web"), autoescape=True,
                                undefined=StrictUndefined)

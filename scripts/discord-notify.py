@@ -47,31 +47,32 @@ URL = E.get("DISCORD_WEBHOOK_URL") or ""
 SILENT, V2 = 4096, 32768
 DRY = False
 
-LABEL = {"up": "Open", "starting": "Starting", "waiting": "Not hosting", "updating": "Updating", "down": "Down"}
+LABEL = {"up": "Open", "starting": "Starting", "waiting": "Not hosting", "updating": "Updating", "restarting": "Restarting", "down": "Down"}
 # Every line a player reads on the card. card.yaml in the data volume overrides any key; the
 # layout and the buttons stay the project's. Only the named placeholders are filled.
 TEXT = {
     "aboard_title": "**Aboard**",
-    "nobody_aboard": "Nobody aboard right now.",
+    "nobody_aboard": "Nobody aboard.",
     "last_aboard": " Last aboard {when}.",
+    "updating": "Installing a game update. Join works again when this says Open.",
+    "update_pending": "A game update is waiting. If your game already updated, you can't join until the server does.",
     "not_hosting": "The game has run for {min} min without opening its world. Nobody can join until it does.",
     "loader_crashed": "The mod loader wrote a crash report during this run before its mods started. That usually means it doesn't fit this game build; the host's guide covers this under Updates.",
     "scanned": "Scanned lately: {scans}",
-    "mods": "• **Mods** ({n}): press **Join**, then **Play with mods** on the [page]({url}/join). It installs them at the server's versions and joins",
-    "how_to_join": "**How to join**: step by step on the [join page]({url}/join)",
+    "mods": "{n} mods: press **Join**, then **Play with mods**",
     "steam_beta": "-# Steam: first pick **{branch}** in Subnautica 2 › **Properties** › **Betas**. Friend requests: {accepts}",
-    "steam_add": "-# Steam: add the host with its code above. Friend requests: {accepts}",
+    "steam_add": "-# Friend requests: {accepts}",
     "accepts_auto": "accepted within a minute",
     "accepts_invite": "an admin invites you first",
     "accepts_manual": "the host accepts them by hand",
     "friend_requests": "-# Friend requests waiting for the host: {n}",
     "xbox_add": "-# Xbox / Game Pass: {beta}add the host's Xbox code in the game's **Friends** menu",
     "xbox_beta": "the Subnautica 2 preview in **Xbox Insider Hub**, then ",
-    "tip": "-# Tip: turn on background audio in the game's audio settings, so voice keeps playing when you alt-tab",
+    "tip": "",
     "footer": "-# Unofficial and not affiliated with Unknown Worlds, KRAFTON or Valve",
 }
 PLACEHOLDERS = {"last_aboard": {"when"}, "not_hosting": {"min"}, "scanned": {"scans"}, "mods": {"n", "url"},
-                "how_to_join": {"url"}, "steam_beta": {"branch", "accepts"}, "steam_add": {"accepts"},
+                "steam_beta": {"branch", "accepts"}, "steam_add": {"accepts"},
                 "xbox_add": {"beta"}, "friend_requests": {"n"}}
 TEXT_MAX = 400
 
@@ -118,7 +119,7 @@ def card_text():
             continue
         text[key] = value
     return text
-ICON = {"up": "🟢", "starting": "🟡", "waiting": "⚪", "updating": "🟡", "down": "🔴"}
+ICON = {"up": "🟢", "starting": "🟡", "waiting": "⚪", "updating": "🟡", "restarting": "🟡", "down": "🔴"}
 SKY = {"DA_Clear": "Clear", "DA_ClearGameStart": "Clear", "DA_CloudyA": "Cloudy", "DA_CloudyB": "Cloudy",
        "DA_DistantStormy": "Storm nearby", "DA_Misty": "Misty", "DA_SparseClouds": "Light clouds",
        "DA_StormA": "Storm", "DA_StormB": "Storm", "DA_Storm_Quick": "Storm"}
@@ -218,6 +219,11 @@ def build_id():
     return steamfile.get(m, "buildid") if m else ""
 
 
+def update_pending():
+    m = manifest()
+    return bool(m) and steamfile.update_pending(m)
+
+
 def status():
     s = read_json(CONTROL / "status.json", {})
     return s if isinstance(s, dict) else {}
@@ -276,10 +282,16 @@ def not_open(pid):
     return "waiting" if GAME_AGE["s"] > int(E.get("STARTING_MAX") or 600) else "starting"
 
 
+def booting():
+    """No game yet, but the Steam client was started minutes ago and nobody stopped the game."""
+    started = read_text(RUN / "steam-client-started").strip()
+    return not (RUN / "stopped").exists() and started.isdigit() and 0 <= now() - int(started) < 600
+
+
 def detected_state():
     pid = game_pid()
     if not pid:
-        return "down"
+        return "updating" if update_pending() else "starting" if booting() else "down"
     # The launcher removes the last run's readiness.json, and the mod writes a new one each poll;
     # until it says hosted the world is not open, whatever the leftover status.json says.
     readiness = read_json(CONTROL / "readiness.json", None)
@@ -289,7 +301,8 @@ def detected_state():
     ts = int(ts) if isinstance(ts, (int, float)) and not isinstance(ts, bool) else 0
     if ts == 0 or now() - ts > int(E.get("STATUS_MAX_AGE") or 90):
         return "starting"  # hosted once, but the mod has gone quiet: not claimed open, not claimed shut
-    return "up"
+    # Join needs the lobby id; until it is known the join page says Starting, so the card does too.
+    return "up" if (RUN / "mod-session.json").is_file() else "starting"
 
 
 def state():
@@ -352,6 +365,10 @@ def world_stats():
     return stats if isinstance(stats, dict) else None
 
 
+def sonar_code(st):
+    return st.get("sonar_code") or (read_text(CONTROL / "sonar-code.txt").split() or [""])[0]
+
+
 def world_container():
     st = status()
     kind = state()
@@ -359,7 +376,7 @@ def world_container():
     names = player_lines(st)
     sid = host_steamid()
     code = str(int(sid) - 76561197960265728) if sid else ""
-    sonar = st.get("sonar_code") or (read_text(CONTROL / "sonar-code.txt").split() or [""])[0]
+    sonar = sonar_code(st)
     branch, build = branch_name(), build_id()
     slots = st.get("player_slots")
     slots = str(slots) if isinstance(slots, int) and not isinstance(slots, bool) else ""
@@ -379,12 +396,15 @@ def world_container():
     stats = world_stats()
 
     h = esc(HOST)
-    fine = " · ".join(x for x in [branch[:1].upper() + branch[1:] if branch else "", f"build {build}" if build else ""] if x)
-    head = (f"## 🌊 {esc(world_name(st))}\n{ICON.get(kind, '🔴')} **{LABEL.get(kind, 'Down')}** since <t:{since}:R> · **{len(names)}"
-            + (f"/{slots}" if slots else "") + "** aboard" + (f"\n-# {fine}" if fine else ""))
+    fine = " · ".join(x for x in [branch if branch not in ("", "public") else "", f"Build {build}" if build else ""] if x)
+    state_line = f"{ICON.get(kind, '🔴')} **{LABEL.get(kind, 'Down')}**"
+    if kind != "up":
+        state_line += f" since <t:{since}:R>"
+    head = (f"## 🌊 {esc(world_name(st))}\n{state_line} · **{len(names)}" + (f"/{slots}" if slots else "") + "** aboard"
+            + (f"\n-# {fine}" if fine else ""))
     hour = int(tod[:2]) if tod[:2].isdigit() else None
     daypart = None if hour is None else "Morning" if 5 <= hour < 12 else "Afternoon" if 12 <= hour < 17 else "Evening" if 17 <= hour < 21 else "Night"
-    now_line = " · ".join(x for x in [daypart, SKY.get(weather)] if x)
+    now_line = [daypart, SKY.get(weather)]
     if names:
         aboard = T["aboard_title"] + "\n" + "\n".join("• " + esc(n) for n in names)
     else:
@@ -394,24 +414,11 @@ def world_container():
                 aboard += T["last_aboard"].format(when=f"<t:{epoch(stats['last_played'])}:R>")
             except ValueError:
                 pass
-    statline = ""
-    if stats:
-        parts = []
-        if stats.get("created"):
-            try:
-                parts.append(f"Created <t:{epoch(stats['created'])}:D>")
-            except ValueError:
-                pass
-        if stats.get("hours_played") is not None:
-            parts.append("Played %s h" % ("%g" % (round(stats["hours_played"] * 10) / 10)))
-        seen = stats.get("players_seen")
-        crew = seen if isinstance(seen, int) else len(seen) if isinstance(seen, list) else 0
-        if crew > 0:
-            parts.append(f"Crew {crew}")
-        if stats.get("peak_players") is not None:
-            parts.append(f"Peak {stats['peak_players']} at once")
-        statline = " · ".join(parts)
-    codes = [f"**Steam** add **{h}**" + (f" ([profile](https://steamcommunity.com/profiles/{sid}))" if sid else "") + (f" · code **{code}**" if code else "")]
+    played = ""
+    if stats and stats.get("hours_played") is not None:
+        played = "%g h played" % (round(stats["hours_played"] * 10) / 10)
+    steam = f"Add **{h}** on Steam" + (f": code **{code}**" if code else "")
+    codes = [steam + (f" ([profile](https://steamcommunity.com/profiles/{sid}))" if sid else "")]
     if sonar:
         codes.append(f"**Xbox** add code **{sonar}**")
     if mods:
@@ -427,25 +434,30 @@ def world_container():
     buttons = []
     if join:
         buttons.append({"type": 2, "style": 5, "url": join,
-                        "label": "Join" if kind == "up" else "Offline" if kind == "down" else "Not open" if kind == "waiting" else "Starting…"})
+                        "label": {"up": "Join", "down": "Offline", "waiting": "Not open", "updating": "Updating…",
+                                  "restarting": "Restarting…"}.get(kind, "Starting…")})
     if map_url:
         buttons.append({"type": 2, "style": 5, "label": "Map", "url": map_url})
     components = [{"type": 10, "content": clamp(head, 260)}] + ([{"type": 1, "components": buttons}] if buttons else [])
-    components += [{"type": 14, "divider": True, "spacing": 1}, {"type": 10, "content": clamp(aboard, 400)}]
+    components.append({"type": 14, "divider": True, "spacing": 1})
+    if kind == "updating":
+        components.append({"type": 10, "content": clamp(T["updating"], 400)})
+    elif kind in ("up", "starting") and update_pending():
+        components.append({"type": 10, "content": clamp("⚠️ " + T["update_pending"], 400)})
+    components.append({"type": 10, "content": clamp(aboard, 400)})
     if kind == "waiting" and GAME_AGE["s"]:
         components.append({"type": 10, "content": clamp(T["not_hosting"].format(min=GAME_AGE["s"] // 60), 400)})
         if loader_crashed():
             components.append({"type": 10, "content": clamp(T["loader_crashed"], 400)})
+    now_line = " · ".join(x for x in [*now_line, played] if x)
     if now_line:
-        components.append({"type": 10, "content": now_line})
+        components.append({"type": 10, "content": "-# " + now_line})
     if scans:
         components.append({"type": 10, "content": clamp(T["scanned"].format(scans=esc(scans)), 160)})
-    if statline:
-        components.append({"type": 10, "content": clamp("-# " + statline, 160)})
     components += [{"type": 14, "divider": True, "spacing": 1}, {"type": 10, "content": clamp("\n".join(codes), 420)}]
     if map_url and still:
         components.append({"type": 12, "items": [{"media": {"url": f"{map_url}.png?v={still}"}, "description": "Lifepods and signals"}]})
-    colour = 3066993 if kind == "up" else 15105570 if kind in ("starting", "updating") else 9807270 if kind == "waiting" else 15158332
+    colour = 3066993 if kind == "up" else 15105570 if kind in ("starting", "updating", "restarting") else 9807270 if kind == "waiting" else 15158332
     return {"type": 17, "accent_color": colour, "components": components}
 
 
@@ -458,16 +470,12 @@ def how_to_join():
         accepts = T["accepts_manual"]
     else:
         accepts = T["accepts_auto"] if E.get("ALLOWLIST_ONLY", "true") == "false" else T["accepts_invite"]
-    # Short on purpose: Discord cannot fold a message, and the join page has every step.
-    url = public_url().rstrip("/")
-    lines = [T["how_to_join"].format(url=url) if url else "**How to join**"]
-    lines.append(T["steam_beta"].format(branch=branch, accepts=accepts) if beta else T["steam_add"].format(accepts=accepts))
-    lines.append(T["xbox_add"].format(beta=T["xbox_beta"] if beta else ""))
-    lines.append(T["tip"])
-    if E.get("DISCORD_CARD_NOTE"):
-        lines.append(E["DISCORD_CARD_NOTE"])
-    lines.append(T["footer"])
-    return {"type": 10, "content": "\n".join(lines)}
+    # Short on purpose: Discord cannot fold a message, and the Join button's page has the rest.
+    lines = [T["steam_beta"].format(branch=branch, accepts=accepts) if beta else T["steam_add"].format(accepts=accepts)]
+    if sonar_code(status()):
+        lines.append(T["xbox_add"].format(beta=T["xbox_beta"] if beta else ""))
+    lines += [T["tip"], E.get("DISCORD_CARD_NOTE"), T["footer"]]
+    return {"type": 10, "content": "\n".join(x for x in lines if x)}
 
 
 def publish_card(container, world):
@@ -664,7 +672,7 @@ def alert(kind, detail):
         note(f"refused: '{kind}' is not an alert")
         print(f"not an alert: {kind}", file=sys.stderr)
         return 65
-    write(STATE / "override", "updating" if kind in ("restart", "update") else "down")
+    write(STATE / "override", {"restart": "restarting", "update": "updating"}.get(kind, "down"))
     write(STATE / "override.expires", str(now() + 600))
     role = E.get("DISCORD_ALERT_ROLE_ID") or ""
     text = f"{HOST}: {said}" + (f" — {detail}" if detail else "")

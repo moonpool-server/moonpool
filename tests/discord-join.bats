@@ -62,11 +62,11 @@ map_status() {
   m="$BATS_TEST_TMPDIR/appmanifest_1962700.acf"
   printf '"AppState"\n{\n\t"buildid"\t\t"26283380"\n\t"MountedConfig"\n\t{\n\t\t"BetaKey"\t\t"experimental"\n\t}\n}\n' >"$m"
   SN2_APPMANIFEST="$m" python3 "$ROOT/scripts/join-page.py"
-  grep -Fq 'Experimental branch</span><span>Build 26283380' "$PUBLIC_DIR/join.html"
+  grep -Fq '<dt>Game build</dt><dd>26283380</dd></div><div><dt>Branch</dt><dd class="warn">Experimental</dd>' "$PUBLIC_DIR/join.html"
   grep -Fq 'Betas &rsaquo; <strong>experimental</strong>' "$PUBLIC_DIR/join.html"
   printf '"AppState"\n{\n\t"buildid"\t\t"1"\n}\n' >"$m"
   STEAM_BRANCH='' SN2_APPMANIFEST="$m" python3 "$ROOT/scripts/join-page.py"
-  grep -Fq 'Public branch</span><span>Build 1' "$PUBLIC_DIR/join.html"
+  grep -Fq '<dt>Game build</dt><dd>1</dd></div><div><dt>Branch</dt><dd>Public</dd>' "$PUBLIC_DIR/join.html"
   run ! grep -q 'Betas &rsaquo;' "$PUBLIC_DIR/join.html"
 }
 
@@ -83,7 +83,8 @@ map_status() {
   [ "$(jq -r '[.. | objects | select(.type == 2)][0] | "\(.style) \(.url) \(.label) \(.disabled)"' <<<"$panel")" = '5 https://play.example/join Offline null' ]
   [[ $(jq -r '.components[0].content' <<<"$panel") == '## 🌊 Deep Blue'$'\n''🔴 **Down** since <t:1700000000:R>'* ]]
   [[ $panel == *'**Xbox** add code **ABCD**'* ]]
-  [[ $(jq -r '.components[-1].content' <<<"$body") == *'How to join'* ]]
+  # The steps under the card: the Xbox line shows because this host has a code.
+  [[ $(jq -r '.components[-1].content' <<<"$body") == *'Xbox / Game Pass'*'Unofficial'* ]]
   # No map on the card: no media gallery, nothing that loads an image.
   [ "$(jq '[.. | objects | select(.type == 12)] | length' <<<"$body")" -eq 0 ]
   run ! grep -qiE 'sonar code|webhook|lobby id' <<<"$panel"
@@ -147,7 +148,8 @@ map_status() {
   mkdir -p "$PUBLIC_DIR"
   printf '{"schema":3,"mods":[{"name":"A"},{"name":"B"}]}' >"$PUBLIC_DIR/mods.json"
   body=$(SN2_NOW=1700000000 SN2_PUBLIC_URL=https://play.example python3 "$ROOT/scripts/discord-notify.py" --dry-run status | grep '^{')
-  [[ "$body" == *'**Mods** (2)'*'**Join**'*'**Play with mods**'*'https://play.example/join)'* ]]
+  [[ "$body" == *'2 mods: press **Join**, then **Play with mods**'* ]]
+  [ "$(jq -r '[.. | objects | select(.type == 2)][0].url' <<<"$body")" = https://play.example/join ]
   [[ "$body" != *moonpool.cmd* ]]
 }
 
@@ -285,6 +287,9 @@ echo 1500
   rm "$fake/ps"
   printf '{"hosted":true}' >"$CONTROL_DIR/readiness.json"
   body=$(PATH="$fake:$PATH" SN2_NOW=1700000010 SN2_PUBLIC_URL=https://play.example     python3 "$ROOT/scripts/discord-notify.py" --dry-run status | grep '^{')
+  [[ $(jq -r '.components[0].components[0].content' <<<"$body") == *'**Starting**'* ]]  # no lobby id yet
+  printf '{"lobby_id":"12","host_steamid":"76561198000000000"}' >"$RUN_DIR/mod-session.json"
+  body=$(PATH="$fake:$PATH" SN2_NOW=1700000010 SN2_PUBLIC_URL=https://play.example     python3 "$ROOT/scripts/discord-notify.py" --dry-run status | grep '^{')
   [[ $(jq -r '.components[0].components[0].content' <<<"$body") == *'**Open**'* ]]
   [ "$(jq -r '[.. | objects | select(.type == 2)][0] | "\(.label) \(.disabled)"' <<<"$body")" = 'Join null' ]
 }
@@ -371,11 +376,10 @@ YAML
   [ "$(jq -r '.mods.A.stars' "$RUN_DIR/mod-stats.json")" = 1234 ]
   [ "$(jq -r '.mods.B.downloads' "$RUN_DIR/mod-stats.json")" = 27319 ]
   out=$(python3 "$ROOT/scripts/plugins-section.py" "$CONTROL_DIR/plugins.yaml" "$PUBLIC_DIR" "$RUN_DIR/mod-stats.json")
-  [[ $out == *'Does a thing.</span><span class="meta">&#9733; 1,234 on GitHub &middot; updated 28 May 2026 &middot; by &lt;b&gt;o&lt;/b&gt;'* ]]
+  [[ $out == *'Does a thing.</span><span class="meta">by &lt;b&gt;o&lt;/b&gt; · ★ 1,234 · updated 28 May 2026 · '* ]]
   # B has no summary of its own: CurseForge's, escaped.
   [[ $out == *'<span class="about">A &lt;i&gt;minimap&lt;/i&gt;.</span>'* ]]
-  [[ $out == *'27,319 downloads on CurseForge &middot; updated 31 May 2026 &middot; by jsthop3'* ]]
-  [[ $out == *'not that its file is safe'* ]]
+  [[ $out == *'by jsthop3 · 27,319 downloads · updated 31 May 2026'* ]]
   # Within the refresh window nothing is read; past it, an unreachable API keeps the last numbers.
   rm "$api/gh/repos/o/r"
   SN2_NOW=1700001000 python3 "$ROOT/scripts/mod-stats.py" "$CONTROL_DIR/plugins.yaml" "$RUN_DIR/mod-stats.json"
@@ -391,7 +395,7 @@ YAML
   printf '{"data":{"downloadCount":5,"dateModified":"<x>-05-01","authors":[{"name":"<script>"}]}}' >"$api/cf/mods/42"
   SN2_NOW=1700300000 python3 "$ROOT/scripts/mod-stats.py" "$CONTROL_DIR/plugins.yaml" "$RUN_DIR/mod-stats.json"
   out=$(python3 "$ROOT/scripts/plugins-section.py" "$CONTROL_DIR/plugins.yaml" "$PUBLIC_DIR" "$RUN_DIR/mod-stats.json")
-  [[ $out == *'5 downloads on CurseForge &middot; by &lt;script&gt;'* && $out != *'<x>'* && $out != *'<script>'* ]]
+  [[ $out == *'by &lt;script&gt; · 5 downloads'* && $out != *'<x>'* && $out != *'<script>'* ]]
   # The key goes to CurseForge's API host only.
   CURSEFORGE_API_URL=https://evil.example/v1 SN2_NOW=1700400000 run python3 "$ROOT/scripts/mod-stats.py" "$CONTROL_DIR/plugins.yaml" "$RUN_DIR/mod-stats.json"
   [[ $output == *'refusing to send the CurseForge key to https://evil.example'* ]]
@@ -435,4 +439,49 @@ PY
   [ "$output" = 'https://api.github.com.evil.example/repos/o/r none' ]
   run sent GITHUB_TOKEN=t0ken GITHUB_API_URL=http://api.github.com
   [[ $output == 'refused: refusing to read GitHub over http://api.github.com'* ]]
+}
+
+@test "a game update shows as Updating while stopped and as a warning while open, on the card and the page" {
+  m="$BATS_TEST_TMPDIR/steam/drive_c/Program Files (x86)/Steam/steamapps"; mkdir -p "$m"
+  export WINEPREFIX="$BATS_TEST_TMPDIR/steam" SN2_APPMANIFEST="$m/appmanifest_1962700.acf"
+  printf '"AppState"\n{\n\t"StateFlags"\t\t"6"\n\t"buildid"\t\t"1"\n}\n' >"$SN2_APPMANIFEST"
+  printf '{"ts":1700000000,"players":[]}' >"$CONTROL_DIR/status.json"
+  card() { SN2_NOW=1700000000 SN2_PUBLIC_URL=https://play.example python3 "$ROOT/scripts/discord-notify.py" --dry-run status | grep '^{'; }
+  body=$(card)
+  [[ $(jq -r '.components[0].components[0].content' <<<"$body") == *'**Updating**'* ]]
+  [ "$(jq -r '[.. | objects | select(.type == 2)][0].label' <<<"$body")" = 'Updating…' ]
+  python3 "$ROOT/scripts/join-page.py"
+  grep -Fq 'Updating the game.' "$PUBLIC_DIR/join.html"
+  # Open, with a newer build waiting: say that players who updated can't get in.
+  mkdir -p "$DATA_DIR/discord"; printf up >"$DATA_DIR/discord/override"; printf 9999999999 >"$DATA_DIR/discord/override.expires"
+  [[ $(card) == *'A game update is waiting'* ]]
+  printf '{"lobby_id":"12","host_steamid":"76561198000000000"}' >"$RUN_DIR/mod-session.json"
+  python3 "$ROOT/scripts/join-page.py"
+  grep -Fq 'A game update is waiting' "$PUBLIC_DIR/join.html"
+  # Installed again: neither says anything.
+  printf '"AppState"\n{\n\t"StateFlags"\t\t"4"\n\t"buildid"\t\t"2"\n}\n' >"$SN2_APPMANIFEST"
+  [[ $(card) != *'update is waiting'* ]]
+  python3 "$ROOT/scripts/join-page.py"
+  run ! grep -q 'update is waiting' "$PUBLIC_DIR/join.html"
+}
+
+@test "a restart reads Restarting, and a server just booting reads Starting, not Down" {
+  printf '{"ts":1700000000,"players":[]}' >"$CONTROL_DIR/status.json"
+  first() { SN2_NOW=1700000100 python3 "$ROOT/scripts/discord-notify.py" --dry-run status | grep '^{' | jq -r '.components[0].components[0].content'; }
+  printf 1700000000 >"$RUN_DIR/steam-client-started"
+  [[ $(first) == *'**Starting**'* ]]
+  : >"$RUN_DIR/stopped"  # stopped on purpose is Down, however recent the boot
+  [[ $(first) == *'**Down**'* ]]
+  SN2_NOW=1700000000 python3 "$ROOT/scripts/discord-notify.py" --dry-run event restart
+  SN2_NOW=1700000000 python3 "$ROOT/scripts/discord-notify.py" event restart >/dev/null
+  [[ $(first) == *'**Restarting**'* ]]
+}
+
+@test "the version strip names the loader and the server release when the server knows them" {
+  printf '{"schema":3,"mods":[],"ue4ss":{"asset":"UE4SS_v3.0.1-1190-gf673aac0-layout-25bcd.zip"}}' >"$PUBLIC_DIR/mods.json"
+  MOONPOOL_VERSION=v9.9.9 python3 "$ROOT/scripts/join-page.py"
+  grep -Fq '<dt>Mod loader</dt><dd>UE4SS 3.0.1-1190</dd>' "$PUBLIC_DIR/join.html"
+  grep -Fq '<dt>Moonpool</dt><dd>v9.9.9</dd>' "$PUBLIC_DIR/join.html"
+  MOONPOOL_VERSION='' python3 "$ROOT/scripts/join-page.py"
+  run ! grep -Fq '<dt>Moonpool</dt>' "$PUBLIC_DIR/join.html"
 }

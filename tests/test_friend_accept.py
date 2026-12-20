@@ -223,18 +223,30 @@ def main() -> int:
               "a store that does not decrypt is one 'failed' line, rc 1")
         check("SESS" not in out.getvalue() and "LOGIN" not in out.getvalue(), "no cookie value is printed")
 
-        # 5. --lobby: the host's own lobby id from GetPlayerLinkDetails, through the session's token.
+        # 5. --lobby: the host's own lobby id from GetPlayerLinkDetails, with the access token inside
+        # steamLoginSecure ("<steamid>||<token>", URL-encoded).
         fa.API = fa.BASE
         os.environ["WINE_USER"] = "steam"
         host = "76561198000000001"
+        try:
+            fa.own_lobby(ck, host)
+            check(False, "a cookie with no token is refused")
+        except ValueError:
+            check(True, "a cookie with no token is refused")
+        root = os.path.join(root, "with-token")
+        os.makedirs(root)
+        make_store(root, "steam", {"sessionid": "SESS", "steamLoginSecure": host + "%7C%7CaaA.bb-B.c_c"})
+        os.environ["STEAM_HTMLCACHE"] = root
+        ck = fa.community_cookies(root, "steam")
         check(fa.own_lobby(ck, host) == "109775243279513236", "own_lobby reads lobby_steam_id")
-        check(Fake.api_queries[-1] == {"access_token": "TOKEN", "steamids[0]": host},
-              "GetPlayerLinkDetails gets the session's token and the host's id")
+        check(Fake.api_queries[-1] == {"access_token": "aaA.bb-B.c_c", "steamids[0]": host},
+              "GetPlayerLinkDetails gets the cookie's token and the host's id")
+        check(not any(x.startswith("/pointssummary/") for x in Fake.get_paths), "the old token endpoint is not asked")
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = fa.main(["--lobby", host])
         check(rc == 0 and out.getvalue() == "109775243279513236\n", "--lobby prints the id alone")
-        check("TOKEN" not in out.getvalue() + err.getvalue(), "the token is never printed")
+        check("aaA.bb-B.c_c" not in out.getvalue() + err.getvalue(), "the token is never printed")
         Fake.lobby = None
         check(fa.own_lobby(ck, host) == "", "in no lobby: empty")
         Fake.lobby = "0"

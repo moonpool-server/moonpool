@@ -70,7 +70,7 @@ fi
 # Every 30 s: stage a save, read players, follow up/stopped, backups and updates.
 # Every minute: metrics, status card, viewer line. Every 5 minutes: a heartbeat.
 heartbeat() {
-  local s n=0 was='' now cur pid cpu mem cnt build oldbuild title lobby known restart_warning_pid='' restart_rc
+  local s n=0 was='' now cur pid acf_seen cpu mem cnt build oldbuild title lobby known restart_warning_pid='' restart_rc
   local mod_restart_at=0 mod_stuck_said=''
   oldbuild=$(cat "$RUN_DIR/last-buildid" 2>/dev/null)
   python3 "$NOTIFY" status >/dev/null 2>&1 || true
@@ -81,7 +81,7 @@ heartbeat() {
     if [ "$now" != "$was" ] && [ -n "$was" ]; then
       # down after a new crash report folder (the engine's Saved/Crashes) is a crash.
       if [ "$now" = up ]; then python3 "$NOTIFY" event up; : >"$RUN_DIR/up-since"
-      elif [ "$(cat "$DATA_DIR/discord/override" 2>/dev/null)" = updating ] || [ -f "$STOP_FLAG" ]; then
+      elif grep -qxE 'updating|restarting' "$DATA_DIR/discord/override" 2>/dev/null || [ -f "$STOP_FLAG" ]; then
         python3 "$NOTIFY" status
       elif [ -n "$(find "$GAME_DIR/Subnautica2/Saved/Crashes" -mindepth 1 -maxdepth 1 -newer "$RUN_DIR/up-since" 2>/dev/null | head -1)" ]; then
         python3 "$NOTIFY" event outage "the game stopped unexpectedly"
@@ -92,6 +92,10 @@ heartbeat() {
       python3 "$(dirname "$0")/join-page.py" || true
     fi
     was=$now
+    # The page says whether a game update is waiting, so it is rebuilt when Steam's manifest changes.
+    cur=$(grep -E '"(StateFlags|buildid)"' "$STEAM_DIR/steamapps/appmanifest_${GAME_APP_ID}.acf" 2>/dev/null | tr -dc '0-9\n' | tr '\n' ':')
+    if [ "$cur" != "${acf_seen-$cur}" ]; then python3 "$(dirname "$0")/join-page.py" || true; fi
+    acf_seen=$cur
     # Only a countdown that completed stops the game.
     if [ -n "$restart_warning_pid" ] && ! kill -0 "$restart_warning_pid" 2>/dev/null; then
       if wait "$restart_warning_pid"; then
