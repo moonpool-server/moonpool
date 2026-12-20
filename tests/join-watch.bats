@@ -113,35 +113,16 @@ SH
 
 FAILED='LogOnlineSession: Warning: EOS: [FOnlineSessionEOS::ReassertLobbyOwnership] Session GameSession: PromoteMember failed with EOS_EResult EOS_TimedOut.'
 
-@test "lobby ownership lost with nobody on: the game re-hosts" {
+@test "a failed lobby handover with nobody on is recorded and restarts nothing" {
   run_watcher_with_log_lines '[]' "$FAILED"
-  cat "$DATA_DIR/logs/join_watch.log"
-  [ "$(cat "$DATA_DIR/moonpool.calls")" = "server host --now" ]
-  grep -q 'nobody is on: re-hosting' "$DATA_DIR/logs/join_watch.log"
-}
-
-@test "lobby ownership lost again on the fresh start: three re-hosts in the window, then a new window" {
-  # lobby_lost as shipped, called straight: the harness above does not reliably deliver later lines.
-  export OUT="$BATS_TEST_TMPDIR/out" CALLS="$BATS_TEST_TMPDIR/calls"; : >"$CALLS"
-  stamp() { echo now; }
-  names() { :; }
-  moonpool() { echo "$*" >>"$CALLS"; }
-  date() { echo "$clock"; }
-  eval "$(sed -n '/^REHOST_GAP_S=/,/^}/p' "$BATS_TEST_DIRNAME/../scripts/join-watch.sh")"
-  clock=1700000000
-  for _ in 1 2 3 4; do lobby_lost; clock=$((clock + 80)); done
-  wait
-  [ "$(grep -c '^server host --now$' "$CALLS")" -eq 3 ]
-  [ "$(grep -c 'still failing after 3 re-hosts' "$OUT")" -eq 1 ]
-  clock=1700000900
-  lobby_lost; wait
-  [ "$(grep -c '^server host --now$' "$CALLS")" -eq 4 ]
-}
-
-@test "lobby ownership lost with players on: logged, no re-host" {
-  run_watcher_with_log_lines '["Diver"]' "$FAILED"
+  grep -q 'PromoteMember failed' "$DATA_DIR/logs/join_watch.log"
   [ ! -e "$DATA_DIR/moonpool.calls" ]
-  grep -q 'with players on: not re-hosting' "$DATA_DIR/logs/join_watch.log"
+}
+
+@test "a failed lobby handover with players on is recorded and restarts nothing" {
+  run_watcher_with_log_lines '["Diver"]' "$FAILED"
+  grep -q 'PromoteMember failed' "$DATA_DIR/logs/join_watch.log"
+  [ ! -e "$DATA_DIR/moonpool.calls" ]
 }
 
 # The watcher sees the game up, then gone. $1 runs just before the game goes. Records every Discord call.
