@@ -25,6 +25,7 @@ Unzip `MoonpoolConsole-<version>.zip` into the game's `Subnautica2/Binaries/Win6
 |---|---|
 | typing | searches; a number before or after the name is the count (`glass 10`, `10 glass`, `glass x10`) |
 | Up, Down, PgUp, PgDn, or a click on a row | move the choice (the mouse wheel scrolls the list) |
+| A double click on a row or an action | sends it, as Enter does |
 | Enter | sends the chosen action, or the line as typed |
 | Tab | puts the exact line in the search field to change first |
 | Ctrl+Left, Ctrl+Right | Give, Spawn or Equip |

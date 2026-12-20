@@ -95,7 +95,7 @@ function M.host_commands(host)
   local out = {}
   if type(host) ~= 'table' or type(host.commands) ~= 'table' then return out end
   local word = tostring(host.word or 'mp')
-  local function add(name, aliases, args)
+  local function add(name, aliases, args, per_player)
     local say = tostring((aliases or {})[1] or name)
     local template, list = { word, say }, {}
     for _, a in ipairs(args or {}) do
@@ -104,9 +104,9 @@ function M.host_commands(host)
     end
     out[#out + 1] = { key = 'host:' .. name, name = say, kind = 'server', detail = help_for(lower(say), host.help),
       actions = { { label = 'Run', line = table.concat(template, ' ') } }, args = list,
-      signature = M.signature(word .. ' ' .. say, list) }
+      signature = M.signature(word .. ' ' .. say, list), per_player = per_player == true }
   end
-  for name, c in pairs(host.commands) do add(name, c.aliases, c.args) end
+  for name, c in pairs(host.commands) do add(name, c.aliases, c.args, c.per_player) end
   for name, aliases in pairs(host.verbs or {}) do add(name, aliases, {}) end
   return out
 end
@@ -168,11 +168,21 @@ end
 -- The line that runs an action for someone else: the action's own line, run by the server's console
 -- as that player (or every player), so Spawn spawns at each one's own place.
 -- template: with {word}, {who} (a name's first word, or the server's word for everyone) and {line}.
+-- A line of the server's own (led by its word) goes without the word: the template has it.
 function M.for_others(template, word, who, line)
   local first = tostring(who or ''):match('^(%S+)') or ''
+  local lead = tostring(word) .. ' '
+  if tostring(line):sub(1, #lead) == lead then line = line:sub(#lead + 1) end
   return (tostring(template):gsub('{(%w+)}', function(k)
     return ({ word = word, who = first, line = line })[k] or ''
   end))
+end
+
+-- Whether a click on key (what was clicked) is the second of a double click, within window seconds of
+-- last, the click before. Returns that, and what to keep as the last click.
+function M.double_click(last, key, now, window)
+  if last and last.key == key and now - last.at <= window then return true, nil end
+  return false, { key = key, at = now }
 end
 
 -- Whether Enter sends line now, for a line that waits for a second Enter: it goes when waiting holds

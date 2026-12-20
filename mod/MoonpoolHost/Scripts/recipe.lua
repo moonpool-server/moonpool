@@ -238,7 +238,7 @@ local function apply_settings(why)
         p.refused[#p.refused + 1] = { key = a.key, value = a.value, desired = a.desired, reason = miss }
       end
     elseif host_pc then
-      run_as(host_pc, a.line, 'settings ' .. a.key)
+      run_as(host_pc, a.line, 'settings ' .. a.key, nil, true)
       -- The idle freeze owns the clock while nobody is in, so it is handed the operator's hold.
       if a.key == 'daylight' then state.daylight_frozen = (a.line == 'FreezeTime') end
       ran[#ran + 1] = a
@@ -298,8 +298,17 @@ local function add_location_ping(store, name, pos, tracking, color)
   if not valid(data) then return nil, 'location ping data unavailable' end
   local out = {}
   -- UE4SS fills an FStructProperty out parameter into the table passed in.
-  store:AddPing(pos, FText(name), data, 0.0, nil, tracking, out,
-    false, tracking ~= nil, color)
+  -- The last argument, bShouldSave, came with public build 27219222: these signals last only while the
+  -- two players are apart, so they are kept out of the save. A build without it takes ten.
+  local ok, err = pcall(function()
+    store:AddPing(pos, FText(name), data, 0.0, nil, tracking, out, false, tracking ~= nil, color, false)
+  end)
+  if not ok and tostring(err):find('expected 10 parameters', 1, true) then
+    ok, err = pcall(function()
+      store:AddPing(pos, FText(name), data, 0.0, nil, tracking, out, false, tracking ~= nil, color)
+    end)
+  end
+  if not ok then return nil, err end
   return out
 end
 
@@ -424,7 +433,10 @@ local UNLOCK_GAME = {
       ExecuteWithDelay(item.at, function() ExecuteInGameThread(function()
         local ok, err = pcall(function()
           if not valid(pc) then error('controller gone') end
-          ksl:ExecuteConsoleCommand(world, item.line, pc)
+          local sent, why = host_core.with_cheats(pc, player, function()
+            ksl:ExecuteConsoleCommand(world, item.line, pc)
+          end)
+          if not sent then error(why) end
         end)
         if not ok then
           failed = failed + 1
@@ -663,16 +675,20 @@ local command_list
 local function command_index()
   if command_list then return command_list end
   local out, seen = {}, {}
+  -- Every function owned by a cheat manager class, found through the object list. Walking the class
+  -- (ForEachFunction, GetSuperStruct) crashed the loader on public build 26494769, whose class layout
+  -- it does not read right; the object list it does.
   local ok, err = pcall(function()
-    local cls = controller_named(HOST_NAME).CheatManager:GetClass()
-    for _ = 1, 16 do
-      if not (cls and cls:IsValid()) or cls:GetFName():ToString() == 'Object' then break end
-      cls:ForEachFunction(function(fn)
-        local name = fn:GetFName():ToString()
+    ForEachUObject(function(o)
+      local cn, owner
+      pcall(function() cn = o:GetClass():GetFName():ToString() end)
+      if cn ~= 'Function' then return end
+      pcall(function() owner = o:GetOuter():GetFName():ToString() end)
+      if owner and owner:find('CheatManager', 1, true) then
+        local name = o:GetFName():ToString()
         if not seen[name] then seen[name] = true; out[#out + 1] = { id = name, name = name } end
-      end)
-      cls = cls:GetSuperStruct()
-    end
+      end
+    end)
   end)
   if not ok or #out == 0 then return {}, err end
   table.sort(out, function(x, y) return x.name < y.name end)
@@ -1178,7 +1194,7 @@ local function idle_run(act, host_name, line, why)
   if not host then idle.undo(IDLE, act); return end
   run_as(host, line, host_name .. ' (' .. why .. ')', function(sent)
     if not sent then idle.undo(IDLE, act) end
-  end)
+  end, true)
 end
 local function idle_fps(act, host_name)
   local fps = act == 'slow' and IDLE_FPS or ACTIVE_FPS
@@ -1242,6 +1258,15 @@ local function new_autosaves()
   f:close()
   return n
 end
+-- Nine in ten lines of the game log were LogAbilitySystem's with two Tadpoles' solar chargers on, and
+-- the log has a line limit (launch-headless.sh): that category keeps its errors only, once hosted.
+local log_quieted = false
+local function quiet_log(st)
+  if log_quieted or st.state ~= 'up' then return end
+  local host = controller_named(st.host_name)
+  if not host then return end
+  run_as(host, 'log LogAbilitySystem Error', st.host_name .. ' (game log)', function(sent) log_quieted = sent end, true)
+end
 local function save_tick(st)
   local names = {}
   for _, p in ipairs(st.players or {}) do
@@ -1252,7 +1277,7 @@ local function save_tick(st)
       local host = controller_named(st.host_name)
       if host then
         log('saves: the game autosaved; ToggleAutoSave as the host, the host saves on its own schedule')
-        run_as(host, 'ToggleAutoSave', st.host_name .. ' (autosave off)')
+        run_as(host, 'ToggleAutoSave', st.host_name .. ' (autosave off)', nil, true)
       end
     elseif act == 'save' then
       local ok, _, err = handlers.save()
@@ -1834,6 +1859,7 @@ LoopAsync(STATUS_MS, function()
         weather = wx, weather_types = wxt,
       }, to_str)
       idle_tick(st)
+      quiet_log(st)
       save_tick(st)
       st.clock_frozen = IDLE.frozen
       if HOLD.held then st.join_hold = hold.NOTICE end

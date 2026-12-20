@@ -51,6 +51,16 @@ teardown() { rm -rf "$TMPROOT"; }
   grep -q '^Keep=yes$' "$ini"
 }
 
+@test "game log: the line limit is written once, beside what was there" {
+  ini="$TMPROOT/nested/Game.ini"
+  mkdir -p "${ini%/*}"; printf '[Other]\nKeep=yes\n' >"$ini"
+  run bash -c '. "$1/scripts/common.sh"; set_game_log "$2" && set_game_log "$2"' bash "$ROOT" "$ini"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^LogLineLimit=' "$ini")" -eq 1 ]
+  [ "$(grep -A1 -F '[/Script/UWEUtilities.UWELogSizeMonitorOutputDevice]' "$ini" | tail -1)" = "LogLineLimit=2000000" ]
+  grep -q '^Keep=yes$' "$ini"
+}
+
 @test "set_ini_key rewrites a key in place and never duplicates it" {
   ini="$TMPROOT/Engine.ini"
   run bash -c '. "$1/scripts/common.sh"; set_ini_key "$2" SomeSection AKey one' bash "$ROOT" "$ini"

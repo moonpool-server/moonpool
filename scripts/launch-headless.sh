@@ -144,6 +144,7 @@ if ! set_net_client_rate "${UE_LOG%/Logs/*}/Config/Windows/Engine.ini" "$NET_MAX
   log "NET_MAX_CLIENT_RATE must be a positive integer or empty"; exit 2
 fi
 [ -z "$NET_MAX_CLIENT_RATE" ] || log "per-player send rate: $NET_MAX_CLIENT_RATE bytes/s (the game log's \"Client netspeed is\" shows what a joiner got)"
+set_game_log "${UE_LOG%/Logs/*}/Config/Windows/Game.ini"
 log "wine: $(wine --version 2>/dev/null) ($WINE_RUNTIME), sync: $(wine_sync_name)"
 [ -f "$WIN64_DIR/ue4ss/UE4SS.log" ] && mv -f "$WIN64_DIR/ue4ss/UE4SS.log" "$WIN64_DIR/ue4ss/UE4SS.log.prev"
 apply_local_paks

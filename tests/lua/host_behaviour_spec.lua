@@ -499,6 +499,41 @@ do
   check(core.clear_cheats(erring) == false, 'a failed read is never taken as removed')
 end
 
+-- The public build gives players no cheat manager: one is lent for the line and taken back.
+do
+  local core = require('sn2_host_core')
+  local saved_make, saved_find = _G.StaticConstructObject, _G.StaticFindObject
+  local built, during = 0, nil
+  _G.StaticConstructObject = function(made_of, outer)
+    built = built + 1
+    return obj({ class = made_of, outer = outer })
+  end
+  local cheats = obj({})
+  local pc = obj({ CheatClass = cheats, Pawn = obj({}), GetWorld = function() return obj({}) end })
+  _G.StaticFindObject = function()
+    return obj({ ExecuteConsoleCommand = function(_, _, _, who) during = who.CheatManager end })
+  end
+  core.run_as(pc, 'Item DA_Gold_ItemType 1', 'test')
+  check(during and during.class == cheats and during.outer == pc, 'the line runs with a manager of the cheat class')
+  check(core.has_cheats(pc) == false, 'the lent manager is gone after the line')
+  check(core.with_cheats(pc, 'test', function() error('boom') end) == false, 'a failing line is reported')
+  check(core.has_cheats(pc) == false, 'the lent manager is gone after a failing line too')
+  local own = obj({})
+  pc.CheatManager, built = own, 0
+  core.run_as(pc, 'Day', 'test')
+  check(built == 0 and during == own and pc.CheatManager == own, 'a manager already there is used and left')
+  local pawn, sent = pc.Pawn, nil
+  pc.Pawn, during = nil, nil
+  core.run_as(pc, 'Give DA_Gold_ItemType 1', 'test', function(went) sent = went end)
+  check(sent == false and during == nil, 'a player without a character is skipped')
+  core.run_as(pc, 'FreezeTime', 'test', function(went) sent = went end, true)
+  check(sent == true and during == own, 'the host without a character still runs its own clock line')
+  pc.Pawn = pawn
+  pc.CheatManager, pc.CheatClass = nil, nil
+  check(core.with_cheats(pc, 'test', function() end) == true and built == 0, 'no cheat class: nothing is made')
+  _G.StaticConstructObject, _G.StaticFindObject = saved_make, saved_find
+end
+
 -- recipe.lua carries the cheat gate: if it fails to load, the server never hosts.
 do
   loops, calls.host = {}, 0

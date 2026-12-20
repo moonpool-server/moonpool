@@ -33,7 +33,7 @@ end
 
 check(type(cfg.back_key) == 'string' and cfg.back_key ~= cfg.key, 'stepping back has a key of its own')
 check(cfg.toggle_gap_ms >= 100, 'a double press of the key is ignored')
-check(cfg.game.last_class == 'CheatManager', 'the cheats of the engine itself are not counted as the game ones')
+check(cfg.double_click_s > 0 and cfg.double_click_s <= 1, 'a double click has a window')
 check(type(cfg.key) == 'string' and type(cfg.word) == 'string' and cfg.tries >= 1, 'the settings name a key and a word')
 check(cfg.nav.UP_ARROW == -1 and cfg.nav.DOWN_ARROW == 1 and cfg.run_key == 'RETURN',
   'the arrow keys move the choice one row and Enter runs it (UE4SS key names)')

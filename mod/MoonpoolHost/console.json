@@ -30,6 +30,15 @@
     "keep": 10,
     "within_m": 100
   },
+  "world_toggles": [
+    "unlockall",
+    "unlockallbioabilities",
+    "unlockallbiomodslots",
+    "freebuild",
+    "fastbuild",
+    "god",
+    "invisible"
+  ],
   "cheat_prefix": "Cheat.",
   "tags": [
     "Cheat.UnlockRecipes",
@@ -122,6 +131,7 @@
       "aliases": [
         "heal"
       ],
+      "per_player": true,
       "lines": [
         "HealMe",
         "attr oxygen 100",

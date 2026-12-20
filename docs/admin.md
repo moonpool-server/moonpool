@@ -89,7 +89,10 @@ Words, commands and replies come from `console.json` (shipped: `mod/MoonpoolHost
 - `commands` maps a word to console lines. Arguments are looked up by kind; see `give` in the shipped file.
 - `on_ambiguous: first` takes the best match without asking.
 - `deny` blocks commands that crash or wipe the world, the engine's `DestroyAll`, `DestroyAllPawnsExceptTarget` and `DestroyPawns` among them. `"deny": []` in your own file turns that off.
+- The public build gives players no cheat manager, the object the game runs these lines through. The host lends the player's controller one for the length of a line it let through, and takes it away again; the log says so if it can't.
 - Every line runs as one command. The game's console splits a line at `|` and at line breaks, so a line to run with `|`, `;`, a backtick or a control character is refused on every path (`!mp`, `!cmd`, the cheat panel, `ExecuteForAll`). `!cmd` lines are also capped at 128 characters, as `moonpool diag console` lines are.
+- `world_toggles` lists the game's commands that switch something for the whole world on and off in turn (`UnlockAllBioAbilities`, `God`...). Sent for `@all`, one of these runs once, not once per player.
+- `per_player: true` on a command lets the admin panel offer it for another player or everyone.
 - `line_gap_ms` (1000) spaces the lines of one order; each can stall the server a second or so.
 
 | Word | Does | Watch out |
@@ -165,7 +168,7 @@ Not yet tested with a second player:
 |---|---|---|
 | Items | the game's items, one row each, the data name under the display name | Give, Spawn and Equip, each only where the game's own Item, Spawn and Equip lists hold the item, with that list's own command (`Item <id> <count>`, `Spawn <id> <count>`, `Equip <id>`). A Tadpole, which the game's Item list leaves out, only spawns |
 | Server | the server's console commands, from its own `console.json` | `mp <command> <arguments>` |
-| Game | the game's console commands, read from the player's cheat manager | the command as written |
+| Game | the game's console commands, read from its cheat manager classes | the command as written |
 | Macros | the game's own Macro list, read like the item lists (the settings' `macros` only if it can't be read) | that list's own command, run on the admin's PC, which sends the macro's lines one by one; the server checks each |
 | Mine | the admin's own rows (below) | their own lines |
 | Recent | the lines run from the panel, newest first; on All they show only while nothing is typed | the line again, and Undo where one is known |
@@ -173,11 +176,12 @@ Not yet tested with a second player:
 | Key | Does |
 |---|---|
 | typing | searches: a row shows if it has every typed word, in its name, data name or category. A number at the end is the count: `glass 10` |
-| Up, Down, PgUp, PgDn, mouse wheel, a click on a row | move the choice, one row or a page; a click only chooses |
+| Up, Down, PgUp, PgDn, mouse wheel, a click on a row | move the choice, one row or a page |
+| A double click on a row or an action | sends it, as Enter does |
 | Enter | sends the chosen action at once, or, with nothing matching, the line as typed |
 | Tab | puts the exact line the action would send in the search field to change first (`Item DA_Gold_ItemType 1` to `... 10`); a server command stops where its argument goes (`mp give `) |
 | Ctrl+Left, Ctrl+Right, or a click | picks the row's action (Give, Spawn, Equip) |
-| Ctrl+Up, Ctrl+Down, or a click | picks who an item is for: Me, each other player in the game's player list, or Everyone. For anyone but you, the chosen action's own line is run as them by the server's console (`mp @<player> Spawn <id> 1`, `mp @all Item <id> 5`), so a Spawn lands at each player's own place |
+| Ctrl+Up, Ctrl+Down, or a click | picks who an item, or a per-player server command such as `heal`, is for: Me, each other player in the game's player list, or Everyone. For anyone but you, the chosen action's own line is run as them by the server's console (`mp @<player> Spawn <id> 1`, `mp @all Item <id> 5`), so a Spawn lands at each player's own place. To heal someone else: search `heal`, pick them, Enter (or type `heal john`) |
 | F1 | shows or hides the other key hints |
 | Alt+1 to Alt+7, or a click | shows that tab |
 | Esc, F2 | closes the panel |
