@@ -593,14 +593,14 @@ function Test-GameRunning {
 }
 
 # Mods load only as the game starts, so a game that is already open has to start again to get them.
-# It is asked to close as its own X button does, never killed.
-function Close-RunningGame {
-  $text = "Subnautica 2 is already open. Mods load only when it starts, so Moonpool has to close it and start it again, then joins the server.`n`nPlaying in a world of your own? Save it first."
+# Only the copy in Steam's game folder, and it is asked to close as its own X button does, never killed.
+function Close-RunningGame([string]$Game) {
+  $text = "Subnautica 2 is already open. Mods load only when it starts, so Moonpool has to close it and start it again.`n`nPlaying in a world of your own? Save it first."
   if ($Approve) { $yes = & $Approve $text } else { $yes = Show-Question $text 'Restart Subnautica 2 with mods?' 'Restart with mods' 'Cancel' }
   if (-not $yes) { Fail 'you kept the open game; nothing changed' 3 }
   Set-Status 'Closing Subnautica 2'
   if ($CloseGame) { & $CloseGame }
-  else { Get-Process -Name $GameProcessNames -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow() } }
+  else { Get-Process -Name $GameProcessNames -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$Game\", [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { [void]$_.CloseMainWindow() } }
   $until = [DateTime]::UtcNow.AddSeconds($CloseWait)
   while (Test-GameRunning) {
     if ([DateTime]::UtcNow -gt $until) { Fail 'Subnautica 2 did not close; close it yourself and press Play with mods again (no mods were changed)' 2 }
@@ -1001,6 +1001,7 @@ function Enter-Lock([bool]$Closed = $false) {
       $script:FirstWindowShown = $true
       try { [void](New-Object -ComObject WScript.Shell).AppActivate($first.Id) } catch { }
     }
+    if ($Closed) { Fail 'the game closed, but the Moonpool launcher that started it is still finishing; wait a minute and press Play with mods again' 2 }
     Fail 'another Moonpool launcher is running, and it stays until Subnautica 2 closes; nothing changed' 2
   }
   $script:Lock = $lock
@@ -1538,39 +1539,8 @@ function Invoke-CollectLogs {
   }
 }
 
-function Invoke-Join {
-  if ($Link) {
-    if ($BoundCount -ne 1) { Fail 'a join link comes alone; this one carried other options and was refused' }
-    if ($Link -notmatch '^moonpool:(.+)$' -or -not (Test-ServerAddress $Matches[1])) { Fail "not a server address this launcher accepts (https, or http on a private network): $Link" }
-    $script:Server = ($Link -replace '^moonpool:', '')
-  }
-  if ($Uninstall) { Invoke-Uninstall; return }
-  if ($CollectLogs) { Invoke-CollectLogs; return }
-  if ($DisableMoonpoolMods) {
-    Enter-Lock
-    $left = @(Switch-MoonpoolMods $false)
-    if ($left.Count -gt 0) { Fail ("could not turn Moonpool's mods off, still in use: " + ($left -join ', ') + '; close Subnautica 2 and try again') }
-    Say "Moonpool's mods are off; starting Subnautica 2 without them"
-    $url = "steam://rungameid/$DefaultAppId"
-    if ($Launch) { & $Launch $url } else { Start-Process $url }
-    return
-  }
-  if ($Install -or (-not $Server -and -not $ManifestUrl)) {
-    Install-Launcher
-    Say "installed. Go back to the server's join page and press Play with mods."
-    return
-  }
-  Open-Window
-  if (Update-Launcher) { return }
-  $closed = Test-GameRunning
-  if ($closed) { Close-RunningGame }
-  Enter-Lock $closed
-  if (Test-GameRunning) { Fail 'Subnautica 2 is running; close it and start this again (nothing was changed)' 2 }
-  # On here, so the ledger finds every file where it was placed, and off again when this run ends,
-  # which also clears what a launcher that died left on.
-  $script:ModsOn = $true
-  $left = @(Switch-MoonpoolMods $true)
-  if ($left.Count -gt 0) { Fail ("could not turn Moonpool's mods on, in use: " + ($left -join ', ') + '; nothing was started') }
+# The server's signed mod list and this PC's copy of the game, checked against each other. Changes no mods.
+function Read-ServerSetup {
   $cfg = $null; $serverId = ''
   if ($Server -match '^[0-9a-f]{16}$') {
     $cfg = Read-Json (Join-Path $KitHome "$Server\moonpool.json") $null
@@ -1598,6 +1568,46 @@ function Invoke-Join {
   $game = Find-GameFolder $root $appId
   Write-Host "moonpool: game found at $game"
   Set-Status 'Found the game'
+  return [pscustomobject]@{ Cfg = $cfg; ServerId = $serverId; Manifest = $manifest; AppId = $appId; Game = $game }
+}
+
+function Invoke-Join {
+  if ($Link) {
+    if ($BoundCount -ne 1) { Fail 'a join link comes alone; this one carried other options and was refused' }
+    if ($Link -notmatch '^moonpool:(.+)$' -or -not (Test-ServerAddress $Matches[1])) { Fail "not a server address this launcher accepts (https, or http on a private network): $Link" }
+    $script:Server = ($Link -replace '^moonpool:', '')
+  }
+  if ($Uninstall) { Invoke-Uninstall; return }
+  if ($CollectLogs) { Invoke-CollectLogs; return }
+  if ($DisableMoonpoolMods) {
+    Enter-Lock
+    $left = @(Switch-MoonpoolMods $false)
+    if ($left.Count -gt 0) { Fail ("could not turn Moonpool's mods off, still in use: " + ($left -join ', ') + '; close Subnautica 2 and try again') }
+    Say "Moonpool's mods are off; starting Subnautica 2 without them"
+    $url = "steam://rungameid/$DefaultAppId"
+    if ($Launch) { & $Launch $url } else { Start-Process $url }
+    return
+  }
+  if ($Install -or (-not $Server -and -not $ManifestUrl)) {
+    Install-Launcher
+    Say "installed. Go back to the server's join page and press Play with mods."
+    return
+  }
+  Open-Window
+  if (Update-Launcher) { return }
+  # An open game is closed only for a server that answered and takes this game build.
+  $setup = $null
+  $closed = Test-GameRunning
+  if ($closed) { $setup = Read-ServerSetup; Close-RunningGame $setup.Game }
+  Enter-Lock $closed
+  if (Test-GameRunning) { Fail 'Subnautica 2 is running; close it and start this again (nothing was changed)' 2 }
+  # On here, so the ledger finds every file where it was placed, and off again when this run ends,
+  # which also clears what a launcher that died left on.
+  $script:ModsOn = $true
+  $left = @(Switch-MoonpoolMods $true)
+  if ($left.Count -gt 0) { Fail ("could not turn Moonpool's mods on, in use: " + ($left -join ', ') + '; nothing was started') }
+  if (-not $setup) { $setup = Read-ServerSetup }
+  $cfg = $setup.Cfg; $serverId = $setup.ServerId; $manifest = $setup.Manifest; $appId = $setup.AppId; $game = $setup.Game
   if (-not $serverId) { $serverId = 'test-' + ([string](Get-Prop (Get-Prop $manifest 'server' $null) 'id' 'none') -replace '[^A-Za-z0-9-]', '_') }
   $ledgerPath = Join-Path $KitHome 'owned.json'
   $ledger = Read-Ledger $ledgerPath
