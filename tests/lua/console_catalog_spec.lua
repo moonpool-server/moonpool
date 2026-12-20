@@ -54,6 +54,12 @@ check(#cat.host_commands(nil) == 0 and #cat.host_commands({}) == 0, 'no server t
 local game = cat.game_commands({ healme = 'HealMe', heal = 'Heal', healtarget = 'HealTarget' }, 'game')
 local heal = cat.search(game, 'heal')
 check(names(heal) == 'Heal,HealMe,HealTarget', 'a name that starts with the query comes first, shorter first')
+do
+  local same = { { key = 'g', name = 'Heal', kind = 'game', detail = '' },
+    { key = 'm', name = 'heal', kind = 'mine', detail = '' },
+    { key = 's', name = 'heal', kind = 'server', detail = '' } }
+  check(cat.search(same, 'heal')[1].key == 's', "the server's command comes before a game one of the same name")
+end
 check(names(cat.search(game, 'target')) == 'HealTarget', 'a word anywhere still matches')
 local mixed = { { key = 'a', name = 'Repair Tool', detail = '', kind = 'item' },
                 { key = 'b', name = 'Unrepaired', detail = '', kind = 'item' },

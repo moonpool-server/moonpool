@@ -27,6 +27,9 @@ return {
   -- within double_click_s seconds sends it, as Enter does.
   click_key = 'LEFT_MOUSE_BUTTON',
   double_click_s = 0.6,
+  -- What is under the mouse is known once the button is up: asked every click_wait_ms, click_tries times.
+  click_wait_ms = 30,
+  click_tries = 25,
   -- Alt and a number shows that tab (1 is the first); plain digits stay in the search, as its count.
   tab_number_keys = { 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE' },
   tab_number_modifier = 'ALT',

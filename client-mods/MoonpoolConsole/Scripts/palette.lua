@@ -812,7 +812,8 @@ end
 
 -- A click highlights: a tab shows it, a row is chosen, an action or a target is picked. A second click
 -- on the same row or action sends it, as Enter does.
--- The target is whichever of them has the mouse over it.
+-- The target is whichever of them has the mouse over it. The game's window holds the mouse while the
+-- button is down and nothing reports it then, so the target is looked for until the button is up.
 local function hovered(widget)
   local ok, over = ucall(widget, G.is_hovered)
   return ok and over == true
@@ -823,29 +824,37 @@ local function clicked(key)
   twice, last_click = catalog.double_click(last_click, key, os.clock(), CFG.double_click_s)
   if twice then run(true) end
 end
-local function click()
-  if not (shown and ui) then return end
+-- True when something was under the mouse.
+local function click_at_mouse()
   for i, area in ipairs(ui.tab_areas) do
-    if hovered(area) then tab = i; query = nil; return end
+    if hovered(area) then tab = i; query = nil; return true end
   end
   for i, r in ipairs(ui.rows) do
     if found[i] and hovered(r.frame) then
       if i ~= chosen then chosen, action = i, 1 end
       mark()
-      return clicked(found[i].key)
+      clicked(found[i].key)
+      return true
     end
   end
   for i, area in ipairs(ui.target_areas) do
-    if targets[i] and hovered(area) then target = i; return mark() end
+    if targets[i] and hovered(area) then target = i; mark(); return true end
   end
   local e = chosen_entry()
   for i, area in ipairs(ui.act_areas) do
     if e and e.actions[i] and hovered(area) then
       action = i
       mark()
-      return clicked(e.key .. ':' .. i)
+      clicked(e.key .. ':' .. i)
+      return true
     end
   end
+  return false
+end
+local function click(tries)
+  if not (shown and ui) or click_at_mouse() then return end
+  tries = tries or CFG.click_tries
+  if tries > 1 then ExecuteInGameThreadWithDelay(CFG.click_wait_ms, function() click(tries - 1) end) end
 end
 
 -- An answer the server sent this player, as the game's notification: shown in the receipt line while

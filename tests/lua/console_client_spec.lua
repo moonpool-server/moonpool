@@ -34,6 +34,29 @@ end
 check(type(cfg.back_key) == 'string' and cfg.back_key ~= cfg.key, 'stepping back has a key of its own')
 check(cfg.toggle_gap_ms >= 100, 'a double press of the key is ignored')
 check(cfg.double_click_s > 0 and cfg.double_click_s <= 1, 'a double click has a window')
+
+-- A click while the button is still down finds nothing under the mouse: click() itself, as shipped,
+-- is run against a mouse that answers on the third look.
+do
+  local f = assert(io.open('client-mods/MoonpoolConsole/Scripts/palette.lua')); local source = f:read('a'); f:close()
+  local body = assert(source:match('(local function click%(tries%).-\nend)\n'), 'click() is in palette.lua')
+  local looks, hits, waits, answers_on = 0, 0, {}, 3
+  local env = { shown = true, ui = {}, CFG = cfg, click_at_mouse = function()
+    looks = looks + 1
+    if looks >= answers_on then hits = hits + 1; return true end
+    return false
+  end, ExecuteInGameThreadWithDelay = function(ms, fn) waits[#waits + 1] = ms; fn() end }
+  local click = load(body .. '\nreturn click', 'click', 't', env)()
+  click()
+  check(looks == 3 and hits == 1 and #waits == 2, 'a click is carried out once, when the mouse answers')
+  check(waits[1] == cfg.click_wait_ms, 'it waits between looks')
+  looks, answers_on = 0, math.huge
+  click()
+  check(looks == cfg.click_tries, 'a click on nothing stops looking')
+  looks, env.shown = 0, false
+  click()
+  check(looks == 0, 'nothing is looked for while the panel is closed')
+end
 check(type(cfg.key) == 'string' and type(cfg.word) == 'string' and cfg.tries >= 1, 'the settings name a key and a word')
 check(cfg.nav.UP_ARROW == -1 and cfg.nav.DOWN_ARROW == 1 and cfg.run_key == 'RETURN',
   'the arrow keys move the choice one row and Enter runs it (UE4SS key names)')
