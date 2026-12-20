@@ -221,8 +221,9 @@ function M.score(entry, query)
   return 2
 end
 
--- The entries that answer query, best first (then shorter, then A to Z), at most limit. kind limits
--- them to one kind. pinned names come first while nothing is typed.
+-- The entries that answer query, best first (then shorter, then A to Z with the server's own
+-- command before a game one of the same name), at most limit. kind limits them to one kind.
+-- pinned names come first while nothing is typed.
 function M.search(entries, query, limit, kind, pinned)
   local found = {}
   for _, e in ipairs(entries or {}) do
@@ -237,6 +238,10 @@ function M.search(entries, query, limit, kind, pinned)
   table.sort(found, function(a, b)
     if a.s ~= b.s then return a.s < b.s end
     if #a.e.name ~= #b.e.name then return #a.e.name < #b.e.name end
+    local x, y = lower(a.e.name), lower(b.e.name)
+    local ours, theirs = a.e.kind == 'server', b.e.kind == 'server'
+    if x == y and ours ~= theirs then return ours end
+    if x ~= y then return x < y end
     return a.e.name < b.e.name
   end)
   local out = {}
