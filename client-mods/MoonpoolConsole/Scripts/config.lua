@@ -30,7 +30,8 @@ return {
   -- What is under the mouse is known once the button is up: asked every click_wait_ms, click_tries times.
   click_wait_ms = 30,
   click_tries = 25,
-  -- Alt and a number shows that tab (1 is the first); plain digits stay in the search, as its count.
+  -- Alt and a number shows that one of the tabs on screen (1 is the first); plain digits stay in the
+  -- search, as its count.
   tab_number_keys = { 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE' },
   tab_number_modifier = 'ALT',
   -- The word the server's console listens for (signal_word in the server's console.json). The
@@ -110,15 +111,17 @@ return {
   -- show_unpublished is true. category: the item's folder in the game's data, a Lua pattern.
   items = { show_unpublished = false, category = '/ItemType/([%w_]+)/', hidden_categories = { 'Deprecated' },
     unfinished = { '^%[DEPRECATED', '^%[PLACEHOLDER', '^%[PH%]', '^%[TEST' } },
-  -- The key hints along the bottom: a word and the key in a box.
+  -- The key hints along the bottom: a word and the key in a box. A {name} in key is the key that
+  -- setting names, as set here or in a player's own settings; {tabs} is how many tabs are on screen.
   -- core: shown always; the rest only after keys_key (F1).
   keys_key = 'F1',
-  hints = { { label = 'Send', key = 'Enter, double click', core = true },
-    { label = 'Edit first', key = 'Tab', core = true },
-    { label = 'Action', key = 'Ctrl+Left Right' }, { label = 'For', key = 'Ctrl+Up Down' },
-    { label = 'Tabs', key = 'Alt 1-7' },
-    { label = 'Page', key = 'PgUp PgDn' }, { label = 'Close', key = 'Esc', core = true },
-    { label = 'Keys', key = 'F1', core = true } },
+  hints = { { label = 'Send', key = '{run_key}, double click', core = true },
+    { label = 'Edit first', key = '{edit_key}', core = true },
+    { label = 'Action', key = '{action_modifier}+{action_keys}' },
+    { label = 'For', key = '{action_modifier}+{target_keys}' },
+    { label = 'Tabs', key = '{tab_number_modifier} 1-{tabs}' },
+    { label = 'Page', key = '{page_keys}' }, { label = 'Close', key = '{back_key}', core = true },
+    { label = 'Keys', key = '{keys_key}', core = true } },
   -- Who an item, or a server command marked per_player (heal), is for: the player, another player in
   -- the game, or everyone. For someone else the chosen action's own line is run as them by the server's
   -- console (for_others: {word}, {who}, {line}), so Spawn spawns at each one's own place. everyone_word
@@ -139,12 +142,12 @@ return {
     found = '{count} results',
     found_one = '1 result',
     found_more = '{shown} of {count} results',
-    none = 'Nothing matches. Enter sends the line as typed.',
     sent = 'Sent: {line}',
     confirm = 'Enter again to send to everyone: {line}',
     undo = 'Sent: {line}    Undo: {undo}',
-    answer = '{header}: {text}',
-    missing = '{arg} is needed: type it after the name',
+    needs = 'Needs {arg}: Enter puts the line in the search to finish',
+    missing = '{arg} is needed: type it and press Enter',
+    problems = 'Not read (fix the file and restart the game):',
     looking = 'Looking at {name}, {x} {y} {z} m',
     game_detail = "the game's command",
     recent_detail = 'run before',
@@ -153,7 +156,8 @@ return {
   -- launcher's folder, which an uninstall removes.
   history = { file = '\\Moonpool\\console-recent.txt', keep = 50 },
   -- A player's own changes to any setting here, if that file exists: a Lua file that returns a table
-  -- with only the keys to change, e.g. return { key = 'F3', layout = { top = 0.1 } }.
+  -- with only the keys to change, e.g. return { key = 'F3', layout = { top = 0.1 } }. A name that is
+  -- not a setting, or a value of another type than the one here, is left out and said in the palette.
   own_settings = '\\Moonpool\\console-settings.lua',
   -- A player's own rows, if that file exists: a Lua file run with no libraries that returns a list of
   -- rows shaped like the built-in ones (catalog.lua, own), shown under Mine and in every search, e.g.
@@ -164,8 +168,12 @@ return {
   -- Rows for everyone on a server belong in the server's console.json instead: its commands reach this
   -- palette through host-commands.lua.
   own_commands = '\\Moonpool\\console-commands.lua',
-  -- The server's commands, written into this mod by the server when it publishes it.
+  -- Each of these files is stopped after own_steps steps of Lua, so one that never finishes ends.
+  own_steps = 1000000,
+  -- The server's commands, written into this mod by the server when it publishes it, in the form
+  -- host_protocol names (HOST_COMMANDS_PROTOCOL in publish-mods.py); a file in another form is not used.
   host_commands = 'host-commands.lua',
+  host_protocol = 1,
   -- The server's answers, read from the game's notification as it arrives (header and text only).
   -- Off: the answer shows only as the game's own card.
   answers = true,
@@ -197,7 +205,9 @@ return {
     prepared = 'rows read in {ms} ms over {steps} frames, longest {longest} ms',
     no_lists = "the game's item lists could not be read; items offer the actions in item_actions",
     no_answers = 'server answers show only as the game card: {error}',
-    own_bad = 'own rows not read from {file}: {error}',
+    own_bad = 'not read: {error}',
+    host_protocol = "the server's command list is in form {got}; this palette reads form {want}. "
+      .. 'The Server tab is off',
     timing = '{what} took {ms} ms',
     key = 'key: {what}',
   },
@@ -251,7 +261,6 @@ return {
     scroll_into_view = '/Script/UMG.ScrollBox:ScrollWidgetIntoView',
     scroll_to_start = '/Script/UMG.ScrollBox:ScrollToStart',
     set_wrap = '/Script/UMG.TextBlock:SetAutoWrapText',
-    run_local = 'ExecuteConsoleCommand',  -- the game's own console on this PC, for RunMacro
     keyboard_focus = '/Script/UMG.Widget:SetKeyboardFocus',
     set_anchors = '/Script/UMG.CanvasPanelSlot:SetAnchors',
     set_alignment = '/Script/UMG.CanvasPanelSlot:SetAlignment',

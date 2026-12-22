@@ -15,7 +15,7 @@ Unzip `MoonpoolConsole-<version>.zip` into the game's `Subnautica2/Binaries/Win6
 
 | Tab | From the game |
 |---|---|
-| Items | every item, with Give, Spawn and Equip where the game's own Item, Spawn and Equip lists hold it, sent with those lists' own commands |
+| Items | every item the game's own Item, Spawn or Equip list holds, with Give, Spawn and Equip where that list holds it, sent with those lists' own commands |
 | Game | the game's console commands, each with its parameters |
 | Macros | the game's own macros |
 | Mine | rows you add yourself (below) |
@@ -26,11 +26,11 @@ Unzip `MoonpoolConsole-<version>.zip` into the game's `Subnautica2/Binaries/Win6
 | typing | searches; a number before or after the name is the count (`glass 10`, `10 glass`, `glass x10`) |
 | Up, Down, PgUp, PgDn, or a click on a row | move the choice (the mouse wheel scrolls the list) |
 | A double click on a row or an action | sends it, as Enter does |
-| Enter | sends the chosen action, or the line as typed |
+| Enter | does what the line under the list says: sends the chosen action, or the line as typed |
 | Tab | puts the exact line in the search field to change first |
 | Ctrl+Left, Ctrl+Right | Give, Spawn or Equip |
 | Ctrl+Up, Ctrl+Down | who an item is for: you, another player, everyone (needs a Moonpool server, below) |
-| Alt+1 to Alt+7 | tabs |
+| Alt+1 to Alt+7 | the tabs on screen, counted from the left |
 | F1 | all key hints |
 | Esc, F2 | close |
 
@@ -39,7 +39,8 @@ Unzip `MoonpoolConsole-<version>.zip` into the game's `Subnautica2/Binaries/Win6
 - `Scripts/config.lua` holds every setting: keys, tabs, colours, sizes, words.
 - Your own changes go in `%LOCALAPPDATA%\Moonpool\console-settings.lua`, a file that returns only the keys to change, for example `return { key = 'F3' }`.
 - Your own rows go in `%LOCALAPPDATA%\Moonpool\console-commands.lua`, for example `return { { name = 'Daylight', line = 'DayOnly 1' } }`.
-- Both run as Lua with no libraries, so they can't open files or run programs. They can still hold any Lua: one that never finishes holds up the game when the panel first opens, so keep them to plain tables.
+- Both run as Lua with no libraries, so they can't open files or run programs, and each is stopped after a million steps of Lua (`own_steps`). One built-in call that is slow by itself, such as repeating a string a billion times, is not stopped.
+- A mistake in either file shows in the panel when it opens and in `UE4SS.log`, with the file's name and line: Lua that doesn't compile, a name that isn't a setting, a value of another type than the setting's. Where one value is wrong, the file's other settings still apply. A change takes a game restart.
 
 ## On a Moonpool server
 

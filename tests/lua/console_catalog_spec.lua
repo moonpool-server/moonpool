@@ -18,6 +18,10 @@ local items = cat.items({
   DA_Blank = { label = '', category = 'Tools', published = true },
 }, actions, false)
 check(#items == 3, 'unpublished items and items with no name are left out')
+check(#cat.items({ DA_A = { label = 'A', category = '', published = true },
+  DA_B = { label = 'B', category = '', published = true } },
+  { { label = 'Give', line = 'Item {id} {count}', ids = { DA_A = true } } }, false) == 1,
+  'an item none of the game lists holds, so with no action, is left out')
 local found = cat.search(items, 'air')
 check(#found == 1 and found[1].name == 'Air Bladder', 'one row per item: "air" finds Air Bladder once')
 check(#found[1].actions == 3, 'an equippable item offers Give, Spawn and Equip')
@@ -157,6 +161,65 @@ check(not twice and last.key == 'a', 'one click sends nothing')
 check(cat.double_click(last, 'a', 10.4, 0.6) == true, 'a second click on the same row sends')
 check(cat.double_click(last, 'b', 10.4, 0.6) == false, 'a click on another row does not')
 check(cat.double_click(last, 'a', 11, 0.6) == false, 'nor a slow second click')
+
+-- What Enter does: the one answer the palette shows and sends.
+do
+  local trap = { key = 'item:DA_FlyTrap', id = 'DA_FlyTrap', name = 'Fly Trap', kind = 'item', detail = 'Flora',
+    actions = { { label = 'Give', line = 'Item {id} {count}' } }, args = { { name = 'count', default = '1' } } }
+  local day = { key = 'game:DayOnly', name = 'DayOnly', kind = 'command', detail = '',
+    actions = { { label = 'Run', line = 'DayOnly' } }, args = {} }
+  local who = { key = 'host:who', name = 'who', kind = 'server', detail = 'give · who · heal',
+    actions = { { label = 'Run', line = 'mp who' } }, args = {} }
+  local give_row = { key = 'host:give', name = 'give', kind = 'server', detail = '',
+    actions = { { label = 'Run', line = 'mp give {item} {count}' } },
+    args = { { name = 'item' }, { name = 'count', default = '1' } } }
+  local macro = cat.macros({ { name = 'Superman', id = 'Superman' } }, 'RunMacro {id}')[1]
+  local function pending(text, entry, more)
+    local wanted, n = text:match('^(.-)%s+(%d+)$')
+    local s = { text = text, search = wanted or text, count = tonumber(n), entry = entry,
+      action = entry and entry.actions[1], game = { fly = 'Fly', dayonly = 'DayOnly' }, word = 'mp',
+      host = { commands = { give = {} }, verbs = {} }, everyone = 'all', for_others = '{word} @{who} {line}',
+      typed = function(l)
+        if l:match('^%s*$') then return nil end
+        return { line = l:match('^mp ') and l or 'typed:' .. l }
+      end }
+    for k, v in pairs(more or {}) do s[k] = v end
+    return cat.pending(s)
+  end
+  local p = pending('fly trap', trap)
+  check(p.line == 'Item DA_FlyTrap 1' and not p.typed,
+    'a row named by every word typed goes, though its first word is a command')
+  check(pending('fly trap 3', trap).line == 'Item DA_FlyTrap 3', 'and takes the count typed')
+  p = pending('DayOnly 1', day)
+  check(p.line == 'typed:DayOnly 1' and p.typed and p.keep == 'DayOnly 1',
+    'a command typed with what it needs goes as typed')
+  check(pending('give john trap', trap).line == 'typed:give john trap',
+    'so does one whose words the chosen row does not all have')
+  check(pending('give john trap', trap, { clicked = true }).line == 'Item DA_FlyTrap 1',
+    'a double clicked row goes whatever is typed')
+  check(pending('dayonly', day).line == 'DayOnly', 'a command alone sends its row')
+  check(pending('zzz', nil).line == 'typed:zzz', 'with no row the typed line goes')
+  check(pending('', nil) == nil and pending('  ', nil) == nil, 'with no row and nothing typed, nothing goes')
+  p = pending('who', who)
+  check(p.line == 'mp who' and p.keep == 'mp who', "a server row goes to the server's console")
+  p = pending('give', give_row)
+  check(p.missing == 'item' and p.draft == 'mp give ' and p.line == nil,
+    'an action that needs more sends nothing and says what')
+  p = pending('trap', trap, { who = 'Johnny Pappis' })
+  check(p.line == 'mp @Johnny Item DA_FlyTrap 1' and not p.confirm, 'an item for another player is run as them')
+  p = pending('trap', trap, { who = 'all' })
+  check(p.line == 'mp @all Item DA_FlyTrap 1' and p.confirm == true, 'one for everyone waits to be confirmed')
+  check(pending('who', who, { who = 'all' }).line == 'mp who', 'a row that is for nobody else ignores who is chosen')
+  p = pending('super', macro)
+  check(p.line == 'RunMacro Superman' and p.here == true, 'a macro runs on this PC')
+  check(pending('trap', { name = 'Fly Trap', kind = 'item', actions = {} }) == nil,
+    'a row with no action sends nothing')
+end
+
+check(cat.nth_shown({ false, false, true, false, false, true, false }, 7, 3) == 4,
+  'Alt and 3 shows the third tab on screen')
+check(cat.nth_shown({}, 7, 7) == 7 and cat.nth_shown({ [3] = true }, 7, 7) == nil,
+  'and nothing past the last one')
 
 local go, waiting = cat.confirm(nil, 'mp @all Item DA_X 1', 100, 5)
 check(not go and waiting.line == 'mp @all Item DA_X 1', 'a line for everyone waits on the first Enter')

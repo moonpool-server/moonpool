@@ -7,22 +7,24 @@ local CFG = dofile(DIR .. 'config.lua')
 local route = dofile(DIR .. 'route.lua')
 local catalog = dofile(DIR .. 'catalog.lua')
 local HOME = os.getenv('LOCALAPPDATA') or ''
--- A player's file, run with no libraries (it can't open files or run programs), for the table it returns.
+local SHIPPED_KEY = CFG.key
+local function say(key, v) print(CFG.log.tag .. route.fill(CFG.log[key], v) .. '\n') end
+-- A player's own file, or the server's command list, for the table it returns (route.load_values).
+-- What is wrong with one is logged and kept in problems, which the palette shows at each opening.
+local problems = {}
+local function problem(why) problems[#problems + 1] = why; say('own_bad', { error = why }) end
 local function values(path)
-  local f = loadfile(path, 't', {})
-  if not f then return nil end
-  local ok, t = pcall(f)
-  if ok then return t end
-  return nil, t
+  local t, err = route.load_values(path, CFG.own_steps)
+  if err then problem(err) end
+  return t
 end
 do
-  local own, err = values(HOME .. CFG.own_settings)
-  if own then route.merge(CFG, own)
-  elseif err then print(CFG.log.tag .. 'own settings not read: ' .. tostring(err) .. '\n') end
+  local refused = {}
+  route.merge(CFG, values(HOME .. CFG.own_settings), refused)
+  for _, why in ipairs(refused) do problem(CFG.own_settings:match('([^\\]+)$') .. ': ' .. why) end
 end
 local G, C = CFG.game, CFG.colors
 
-local function say(key, v) print(CFG.log.tag .. route.fill(CFG.log[key], v) .. '\n') end
 local function valid(o)
   local ok, v = pcall(function() return o ~= nil and o:IsValid() end)
   return ok and v == true
@@ -78,18 +80,24 @@ local function remember(ran)
 end
 
 local host = values(DIR .. CFG.host_commands)
-local WORD = (type(host) == 'table' and host.word) or CFG.word
+if host and host.protocol ~= CFG.host_protocol then
+  say('host_protocol', { got = tostring(host.protocol), want = CFG.host_protocol })
+  host = nil
+end
+local WORD = (host and host.word) or CFG.word
 
 -- The game's own command names (lowercase -> name), from this player's cheat manager classes, and
--- each one's parameters ({ name, kind }) for its signature.
-local commands, params = nil, {}
+-- each one's parameters ({ name, kind }) for its signature. Read once, found or not: it looks at
+-- every object the game has.
+local commands, commands_read, params = nil, false, {}
 local KINDS = { StrProperty = 'text', NameProperty = 'name', TextProperty = 'text', IntProperty = 'number',
   FloatProperty = 'number', DoubleProperty = 'number', BoolProperty = '0 or 1' }
 local function game_commands()
-  if commands then return commands end
+  if commands_read then return commands end
+  commands_read = true
   local out, n = {}, 0
-  -- Every function owned by a cheat manager class, found through the object list: walking the class
-  -- (ForEachFunction, GetSuperStruct) crashed the loader on public build 26494769.
+  -- Every function owned by a cheat manager class, found through the object list and not by walking
+  -- the class (ForEachFunction, GetSuperStruct), which crashes the loader on some builds of the game.
   pcall(function()
     ForEachUObject(function(fn)
       local cn, owner
@@ -112,6 +120,10 @@ local function game_commands()
   commands = out
   return out
 end
+-- A line as typed, as it goes (route.typed). A macro runs on this PC, which sends its lines one by one;
+-- the server refuses it whole.
+local MACRO_WORD = CFG.run_macro:match('^(%S+)') or ''
+local function typed(line) return route.typed(line, game_commands(), WORD, MACRO_WORD) end
 
 -- What the game's data says about each item: name, category, published (and not marked unfinished)
 -- and equippable, added to facts. Read for each item at the first opening.
@@ -136,12 +148,7 @@ local function add_fact(facts, asset)
 end
 
 local entries  -- every row but the recent ones, built at the first opening
-local function own_rows()
-  local file = HOME .. CFG.own_commands
-  local t, err = values(file)
-  if err then say('own_bad', { file = file, error = err }) end
-  return catalog.own(t)
-end
+local function own_rows() return catalog.own(values(HOME .. CFG.own_commands)) end
 -- Objects of a class the game keeps (its one list view model, its one list widget, the player's
 -- controller), found once: each FindAllOf walks every object in the game, about 30 ms. Found again
 -- when one of them is gone, or when fresh is asked for.
@@ -486,14 +493,14 @@ local function build_ui(w)
   add(col, u.answer_area, margin(0, 4, 0, 0))
   -- The keys along the bottom: a word and the key in a box each.
   local hints = make(tree, G.wrap_box)  -- wraps onto a second line when the panel is narrow
-  u.more_hints = {}
+  u.more_hints, u.hint_caps = {}, {}
   for _, h in ipairs(CFG.hints) do
     local group = make(tree, G.horizontal)  -- one hint, kept on one line
     local word = text_block(tree, CFG.sizes.small, C.text)
     set_text(word, h.label .. ' (')
     add(group, word, margin(0, 3, 4, 0), true)
     local cap = text_block(tree, CFG.sizes.small, C.accent)
-    set_text(cap, h.key)
+    u.hint_caps[#u.hint_caps + 1] = { cap = cap, key = h.key }  -- written at each opening
     local frame = make(tree, G.border)
     ucall(frame, G.set_brush_color, C.key)
     ucall(frame, G.set_border_padding, margin(5, 1))
@@ -570,18 +577,17 @@ local function read_targets(pc)
   out[#out + 1] = { label = CFG.text.everyone, who = CFG.everyone_word }
   return out
 end
--- Rows that can be for someone else: the game's items, and the server's per-player commands (heal).
-local function for_anyone(e) return e and (e.kind == 'item' or e.per_player == true) end
--- The line an action sends: for someone else, the action's own line run as them by the server.
-local function line_for(e, act, count)
-  local line = catalog.draft(e, act, { count = count })
-  if for_anyone(e) and targets[target] and targets[target].who then
-    return catalog.for_others(CFG.for_others, WORD, targets[target].who, line)
-  end
-  return line
+-- What Enter does now (catalog.pending) with the search line as last read, and the count in it.
+local function pending(clicked)
+  local e = found[chosen]
+  local wanted, count = route.count(query or '')
+  return catalog.pending({ text = query or '', search = wanted, count = count, entry = e,
+    action = e and (e.actions[action] or e.actions[1]), clicked = clicked, game = game_commands(), word = WORD,
+    host = host, who = targets[target] and targets[target].who, everyone = CFG.everyone_word,
+    for_others = CFG.for_others, typed = typed }), count
 end
 local function chosen_entry() return found[chosen] end
--- The chosen row's colour, its actions and the line Enter sends; the row is scrolled into view.
+-- The chosen row's colour, its actions and what Enter does; the row is scrolled into view.
 local function mark()
   if not ui then return end
   for i, r in ipairs(ui.rows) do
@@ -598,7 +604,7 @@ local function mark()
     set_color(t, i == action and C.amber or C.muted)
     ucall(ui.act_areas[i], G.set_brush_color, a and i == action and C.chosen or C.row)
   end
-  local has_targets = for_anyone(e) and #targets > 1
+  local has_targets = catalog.for_anyone(e) and #targets > 1
   ucall(ui.for_row, G.set_visibility, has_targets and G.shown or G.collapsed)
   for i, t in ipairs(ui.targets) do
     local who = has_targets and targets[i]
@@ -609,12 +615,16 @@ local function mark()
       ucall(ui.target_areas[i], G.set_brush_color, i == target and C.chosen or C.row)
     end
   end
-  local act = e and (e.actions[action] or e.actions[1])
-  local search, count = route.count(query or '')
-  local said = act and route.fill(CFG.text.preview, { line = line_for(e, act, count) }) or ''
-  if act and e.kind == 'item' and not count then
-    local name = search:match('^%s*(.-)%s*$')
-    said = said .. route.fill(CFG.text.count_hint, { example = (name ~= '' and name or e.name:lower()) .. ' 10' })
+  local p, count = pending()
+  local said = ''
+  if p and p.missing then
+    said = route.fill(CFG.text.needs, { arg = p.missing })
+  elseif p then
+    said = route.fill(CFG.text.preview, { line = p.line })
+    if not p.typed and e.kind == 'item' and not count then
+      local name = (query or ''):match('^%s*(.-)%s*$')
+      said = said .. route.fill(CFG.text.count_hint, { example = (name ~= '' and name or e.name:lower()) .. ' 10' })
+    end
   end
   set_text(ui.preview, said)
 end
@@ -642,8 +652,6 @@ local function search(text)
   found, chosen, action = list, 1, 1
   local found_text = all > #found and CFG.text.found_more or all == 1 and CFG.text.found_one or CFG.text.found
   set_text(ui.count, route.fill(found_text, { shown = #found, count = all }))
-  if #found == 0 and text ~= '' then set_text(ui.receipt, CFG.text.none); set_color(ui.receipt, C.muted); ui.none = true
-  elseif ui.none then set_text(ui.receipt, ''); ui.none = false end
   draw()
   trace('searching', t)
   return count
@@ -701,79 +709,50 @@ local function send(pc, line, local_run)
   set_text(ui.preview, '')  -- the line went: the receipt says what was sent; the preview returns on a move
   set_color(ui.receipt, C.accent)
   ucall(ui.answer_area, G.set_visibility, G.collapsed)  -- the last answer goes; this line's comes under it
-  ui.none = false
   return true
 end
--- A line as typed: one of the game's commands as it is, anything else for the server's console.
-local MACRO_WORD = (CFG.run_macro:match('^(%S+)') or ''):lower()
-local function send_typed(pc, said)
-  -- A macro runs on this PC, which sends its lines one by one; the server refuses it whole.
-  if (said:match('^%s*(%S+)') or ''):lower() == MACRO_WORD then
-    if send(pc, said, true) then remember(said) end
-    return
-  end
-  local where, text = route.route(said, game_commands(), WORD)
-  if not where then return end
-  if send(pc, where == route.CONSOLE and text or said) then remember(said) end
+-- The rows are found again when the search line changed since it was last read, so what Enter and
+-- Tab act on is what the palette shows.
+local function read_box()
+  local text = box_text()
+  if text ~= query then query = text; search(text) end
 end
-
 local waiting  -- a line for everyone, sent on a second Enter (catalog.confirm)
--- clicked: the chosen row itself was double clicked, so it goes whatever the search line says.
+-- Enter: what pending() says, which the palette has shown. clicked: the chosen row itself was double
+-- clicked, so it goes whatever the search line says.
 local function run(clicked)
   if not shown or not ui then return end
   local pc = known(G.controller)[1]
   if not pc then return end
-  local text = box_text()
-  local _, count = route.count(text)
-  local e = chosen_entry()
-  -- A command followed by what it needs ("give john glass 10") goes as typed.
-  local first_word = text:match('^%s*(%S+)%s+%S') or ''
-  local game_words = game_commands() or {}
-  local typed_command = first_word ~= '' and (game_words[first_word:lower()] or first_word:lower() == WORD
-    or (host and host.commands and (host.commands[first_word:lower()] or (host.verbs or {})[first_word:lower()])))
-  if (typed_command and not clicked) or not e then
-    if text ~= '' then send_typed(pc, text) end
-    set_box('')
-    return
+  read_box()
+  local p = pending(clicked)
+  if not p then return set_box('') end
+  if p.missing then
+    set_text(ui.receipt, route.fill(CFG.text.missing, { arg = p.missing }))
+    set_color(ui.receipt, C.muted)
+    set_box(p.draft)
+    return focus_box()
   end
-  local act = e.actions[action] or e.actions[1]
-  if for_anyone(e) and targets[target] and targets[target].who then
-    local line = line_for(e, act, count)
-    if targets[target].who == CFG.everyone_word then
-      local go
-      go, waiting = catalog.confirm(waiting, line, os.time(), CFG.confirm_s)
-      if not go then
-        set_text(ui.receipt, route.fill(CFG.text.confirm, { line = line }))
-        set_color(ui.receipt, C.failed)
-        return
-      end
+  if p.confirm then
+    local go
+    go, waiting = catalog.confirm(waiting, p.line, os.time(), CFG.confirm_s)
+    if not go then
+      set_text(ui.receipt, route.fill(CFG.text.confirm, { line = p.line }))
+      set_color(ui.receipt, C.failed)
+      return
     end
-    if send(pc, line) then remember(line) end
-    return
   end
-  local line, missing = catalog.line(e, act, { count = count })
-  if not line then
-    set_text(ui.receipt, route.fill(CFG.text.missing, { arg = missing }))
-    set_box(e.name .. ' ')
-    focus_box()
-    return
-  end
-  if act.local_run then
-    if send(pc, line, true) then remember(line) end
-  elseif e.kind == 'server' or e.kind == 'recent' or e.kind == 'own' then send_typed(pc, line)
-  elseif send(pc, line) then remember(line) end
+  if send(pc, p.line, p.here) then remember(p.keep) end
+  if p.typed then set_box('') end
 end
 
 -- Tab: the exact line the chosen action would send, into the search line to change before Enter
 -- (the line up to the first argument still needed, when one is).
 local function edit()
   if not shown or not ui then return end
-  local e = chosen_entry()
-  local act = e and (e.actions[action] or e.actions[1])
-  if act then
-    local _, count = route.count(box_text())
-    set_box(catalog.draft(e, act, { count = count }))
-  end
+  read_box()
+  local p = found[chosen] and pending(true)
+  if p then set_box(p.draft or p.keep) end
   focus_box()
 end
 -- F1: the other key hints, shown or put away.
@@ -803,10 +782,11 @@ local function nav(step)
   mark()
 end
 
--- Alt and a number: that tab.
+-- Alt and a number: that one of the tabs shown.
 local function pick_tab(n)
-  if not (shown and CFG.tabs[n]) or empty_tab[n] then return end
-  tab = n
+  local i = shown and catalog.nth_shown(empty_tab, #CFG.tabs, n)
+  if not i then return end
+  tab = i
   query = nil  -- searched again on the next read
 end
 
@@ -961,6 +941,10 @@ function toggle()
       empty_tab[i] = def.kind ~= nil and def.kind ~= 'recent' and not have[def.kind]
       if ui.tab_areas[i] then ucall(ui.tab_areas[i], G.set_visibility, empty_tab[i] and G.collapsed or G.clickable) end
     end
+    -- The hints name the keys in use and count the tabs shown.
+    local tabs = 0
+    for i = 1, #CFG.tabs do tabs = tabs + (empty_tab[i] and 0 or 1) end
+    for _, h in ipairs(ui.hint_caps) do set_text(h.cap, route.hint(h.key, CFG, { tabs = tabs })) end
   end
   if not ucall(w, G.set_visibility, want and G.shown or G.hidden) then return end
   shown = want
@@ -970,8 +954,13 @@ function toggle()
     set_box('')
     query = nil
     targets, target = read_targets(pc), 1
-    set_text(ui.receipt, looking_at(pc) or '')
-    set_color(ui.receipt, C.muted)
+    -- What was wrong with the player's own files, when something was; else what the player looks at.
+    local wrong = {}
+    for i = 1, math.min(#problems, CFG.answer_lines) do wrong[i] = problems[i] end
+    set_text(ui.receipt, #wrong > 0 and CFG.text.problems or looking_at(pc) or '')
+    set_color(ui.receipt, #wrong > 0 and C.failed or C.muted)
+    set_text(ui.answer, table.concat(wrong, '\n'))
+    ucall(ui.answer_area, G.set_visibility, #wrong > 0 and G.shown or G.collapsed)
     focus_box()
     ExecuteInGameThreadWithDelay(150, function()
       if shown and valid(pc) then input_mode(pc, w, true); focus_box() end
@@ -992,4 +981,4 @@ local function back() if shown then toggle() end end
 
 return { toggle = toggle, back = back, nav = nav, run = run, edit = edit, step_action = step_action,
   step_target = step_target, toggle_keys = toggle_keys,
-  click = click, pick_tab = pick_tab, answer = answer, config = CFG, say = say }
+  click = click, pick_tab = pick_tab, answer = answer, config = CFG, say = say, shipped_key = SHIPPED_KEY }
