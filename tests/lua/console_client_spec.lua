@@ -199,9 +199,13 @@ end
 -- main.lua as UE4SS loads it: with what it needs it binds its keys; without one of them it binds
 -- none and says which.
 do
-  local function load_mod(without)
+  local function load_mod(without, version)
     local bound, said = 0, {}
-    local env = setmetatable({ print = function(s) said[#said + 1] = s end,
+    local files = setmetatable({ open = function(path, ...)
+      if not path:find('version.txt', 1, true) then return io.open(path, ...) end
+      return version and { read = function() return version end, close = function() end }
+    end }, { __index = io })
+    local env = setmetatable({ io = files, print = function(s) said[#said + 1] = s end,
       RegisterKeyBind = function() bound = bound + 1 end, RegisterHook = function() end,
       Key = setmetatable({}, { __index = function(_, k) return k end }),
       ModifierKey = setmetatable({}, { __index = function(_, k) return k end }) }, { __index = _G })
@@ -215,6 +219,9 @@ do
   local bound, said = load_mod()
   check(bound > 10 and said:find('F2 shows and closes', 1, true),
     'with a UE4SS that has what it needs, the keys are bound')
+  check(not said:find('version', 1, true), 'a copy with no version file names no version')
+  check(select(2, load_mod(nil, '1.2.3')):find('] version 1.2.3\n', 1, true), "a released copy's version is in the log")
+  check(not select(2, load_mod(nil, '<b>1</b>')):find('version', 1, true), 'a version that is not one is not logged')
   for _, name in ipairs(cfg.ue4ss.needs) do
     bound, said = load_mod(name)
     check(bound == 0 and said:find('this UE4SS has no ' .. name .. ',', 1, true)

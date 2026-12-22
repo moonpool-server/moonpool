@@ -9,11 +9,11 @@ A UE4SS mod for Subnautica 2: F2 opens one search over the game's items, its con
 
 ## Install
 
-Unzip `MoonpoolConsole-<version>.zip` into the game's `Subnautica2/Binaries/Win64/ue4ss/Mods`. The folder holds `enabled.txt`, so UE4SS starts it. F2 in the world opens it.
+Unzip `MoonpoolConsole-<version>.zip` into the game's `Subnautica2/Binaries/Win64/ue4ss/Mods`. The folder holds `enabled.txt`, so UE4SS starts it, this page as `README.md`, and `version.txt`. F2 in the world opens it.
 
 ## If F2 does nothing
 
-The mod writes to `Subnautica2/Binaries/Win64/ue4ss/UE4SS.log`, each line led by `[MoonpoolConsole]`.
+The mod writes to `Subnautica2/Binaries/Win64/ue4ss/UE4SS.log`, each line led by `[MoonpoolConsole]`. A copy from a release zip logs its version there too.
 
 | In the log | Means |
 |---|---|
