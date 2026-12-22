@@ -200,6 +200,7 @@ return {
   log = {
     tag = '[MoonpoolConsole] ',
     ready = '{key} shows and closes the admin palette',
+    version = 'version {version}',
     no_ue4ss = 'this UE4SS has no {what}, so the palette is off; UE4SS {since} or newer has it',
     bad_key = 'config.lua names a key UE4SS does not know: {key}',
     failed = '{what} failed {tries} times: {error}',

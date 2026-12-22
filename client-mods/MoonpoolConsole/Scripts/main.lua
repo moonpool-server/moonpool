@@ -32,6 +32,13 @@ end
 -- A key of the player's own that UE4SS does not know is said in the log, and the shipped key is used.
 if not bind(CFG.key, palette.toggle) then CFG.key = palette.shipped_key; bind(CFG.key, palette.toggle) end
 palette.say('ready', { key = CFG.key })
+-- A released zip carries its version beside Scripts; a copy a server publishes has none.
+do
+  local f = io.open(DIR .. '../version.txt', 'r')
+  local version = f and f:read('l')
+  if f then f:close() end
+  if version and version:match('^[%w%.%-]+$') then palette.say('version', { version = version }) end
+end
 -- The rest do nothing while the palette is hidden, so each key keeps its meaning in the game.
 bind(CFG.back_key, palette.back)
 bind(CFG.run_key, palette.run)
