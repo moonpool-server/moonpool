@@ -325,6 +325,10 @@ class DownloadsAndLinks(unittest.TestCase):
             with zipfile.ZipFile(archive) as z:
                 text = z.read(PUBLISH.PANEL_COMMANDS).decode()
             self.assertIn('["word"] = "adm"', text, "the host's own console.json wins")
+            self.assertIn(f'["protocol"] = {PUBLISH.HOST_COMMANDS_PROTOCOL},', text)
+            panel = (ROOT / "client-mods/MoonpoolConsole/Scripts/config.lua").read_text(encoding="utf-8")
+            self.assertIn(f"host_protocol = {PUBLISH.HOST_COMMANDS_PROTOCOL},", panel,
+                          "the panel reads the form the server writes; another form turns its Server tab off")
             self.assertIn('["day"] = {["aliases"] = {"day"}', text, "its commands are added to the shipped ones")
             self.assertIn('["give"]', text, "the shipped commands stay")
             self.assertIn(r'{"day: \"sun\"\010up \\ \0012"}', text,

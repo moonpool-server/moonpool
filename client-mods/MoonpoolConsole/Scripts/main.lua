@@ -8,7 +8,7 @@ local CFG = palette.config
 -- A key bound to fn, which runs on the game thread; an error is logged, never thrown into the game.
 -- With trace on, each key is logged as it is acted on, so the last line before a crash names it.
 local function bind(name, fn, modifier)
-  local k = Key[name]
+  local k = Key[tostring(name):upper()]
   if not k then palette.say('bad_key', { key = name }); return false end
   local function act()
     ExecuteInGameThread(function()
@@ -25,7 +25,9 @@ local function bind(name, fn, modifier)
   end
   return true
 end
-if bind(CFG.key, palette.toggle) then palette.say('ready', { key = CFG.key }) end
+-- A key of the player's own that UE4SS does not know is said in the log, and the shipped key is used.
+if not bind(CFG.key, palette.toggle) then CFG.key = palette.shipped_key; bind(CFG.key, palette.toggle) end
+palette.say('ready', { key = CFG.key })
 -- The rest do nothing while the palette is hidden, so each key keeps its meaning in the game.
 bind(CFG.back_key, palette.back)
 bind(CFG.run_key, palette.run)

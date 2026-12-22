@@ -65,10 +65,25 @@ check(at.left >= 0 and at.left < at.right and at.right <= 1 and at.top >= 0 and 
   'the palette is inside the screen')
 check(cfg.max_rows >= 1 and cfg.list_height > 0 and cfg.read_ms > 0 and cfg.answer_lines >= 1,
   'it keeps rows in a list of its own height and reads the search line while it shows')
+local hint = {}
 for _, h in ipairs(cfg.hints) do
-  check(type(h.label) == 'string' and type(h.key) == 'string' and h.key ~= '',
-    'the hint ' .. h.label .. ' names its key')
+  hint[h.label] = route.hint(h.key, cfg, { tabs = 5 })
+  check(hint[h.label] ~= '' and not hint[h.label]:find('[{}]') and not hint[h.label]:find('nil', 1, true),
+    'the hint ' .. h.label .. ' names its key: ' .. hint[h.label])
 end
+check(hint.Send == 'Enter, double click' and hint.Close == 'Esc' and hint.Keys == 'F1',
+  'a hint names its key as people say it')
+check(hint.Action == 'Ctrl+Left Right' and hint.For == 'Ctrl+Up Down' and hint.Page == 'PgUp PgDn',
+  'keys that step are named from the step back to the step on')
+check(hint.Tabs == 'Alt 1-5', 'the tabs hint counts the tabs on screen')
+check(route.hint('{run_key}', { run_key = 'F5' }) == 'F5', "a key a player set is the one the hint names")
+
+local sent = route.typed('RunMacro Superman', { runmacro = true }, 'mp', 'RunMacro')
+check(sent.line == 'RunMacro Superman' and sent.here == true, 'a typed macro runs on this PC')
+sent = route.typed('HealMe', { healme = true }, 'mp', 'RunMacro')
+check(sent.line == 'HealMe' and not sent.here, 'a typed game command goes as it is')
+check(route.typed('who', {}, 'mp', 'RunMacro').line == 'mp who', "another typed line goes to the server's console")
+check(route.typed('  ', {}, 'mp', 'RunMacro') == nil, 'nothing typed goes nowhere')
 local kinds = {}
 for _, t in ipairs(cfg.tabs) do
   check(type(t.label) == 'string' and t.label ~= '', 'a tab has a label')
@@ -130,8 +145,46 @@ check(base.key == 'F3' and base.layout.top == 0.1 and base.layout.left == 0.36,
   "a player's own settings change only the keys they name")
 check(#base.tabs == 1 and base.tabs[1] == 'C', 'a list in them replaces the shipped list whole')
 check(route.merge(base, 'not a table') == base, 'settings that are not a table change nothing')
-local sandboxed = load("return { key = os and 'escaped' or 'kept' }", 'own', 't', {})
-check(sandboxed().key == 'kept', 'the own-settings and own-rows files run with no libraries')
+route.merge(base, { tabs = {} })
+check(#base.tabs == 0, 'an empty list empties a shipped list')
+local refused = {}
+route.merge(base, { key = 5, kee = 'F4', layout = { top = 'high', bottom = 0.9 } }, refused)
+check(base.key == 'F3' and base.kee == nil and base.layout.top == 0.1,
+  'a value of the wrong type and a name that is not a setting are left out')
+check(base.layout.bottom == 0.9, 'a new name inside a table of settings is taken')
+table.sort(refused)
+check(#refused == 3 and refused[1] == 'kee is not a setting'
+  and refused[2] == 'key is a number; the setting is a string'
+  and refused[3] == 'layout.top is a string; the setting is a number',
+  'each one left out is named: ' .. table.concat(refused, ' | '))
+
+-- A player's own file, as route.load_values reads it.
+local function own_file(body)
+  local path = os.tmpname()
+  local f = assert(io.open(path, 'w'))
+  f:write(body)
+  f:close()
+  local t, err = route.load_values(path, 10000)
+  os.remove(path)
+  return t, err, path:match('([^/\\]+)$')
+end
+local t, err = own_file("return { key = os and 'escaped' or 'kept', made = string and 1 or 0 }")
+check(t.key == 'kept' and t.made == 0 and err == nil, 'an own file runs with no libraries')
+t, err = route.load_values(os.tmpname() .. '-absent', 10000)
+check(t == nil and err == nil, 'no file is no error')
+local fname
+t, err, fname = own_file("return { key = 'F3'\n  layout = 1 }")
+check(t == nil and err:sub(1, #fname + 3) == fname .. ':2:',
+  'a file that does not compile says its name and line: ' .. tostring(err))
+t, err, fname = own_file("local x = nil\nreturn { x.y }")
+check(t == nil and err:sub(1, #fname + 3) == fname .. ':2:', 'a file that throws says its name and line')
+t, err, fname = own_file('while true do end')
+check(t == nil and err == fname .. ': stopped after 10000 steps without finishing',
+  'a file that never finishes is stopped')
+check(debug.gethook() == nil, 'and nothing is left counting steps')
+t, err, fname = own_file("return 'F3'")
+check(t == nil and err == fname .. ': returns no table', 'a file that returns something else is not used')
+check(cfg.own_steps >= 100000, 'the shipped limit leaves room for a long list of rows')
 check(cfg.own_settings:find('Moonpool', 1, true) and cfg.own_commands:find('Moonpool', 1, true),
   "a player's own settings and rows live beside the palette's history")
 

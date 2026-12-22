@@ -8,7 +8,8 @@ local function lower(s) return tostring(s or ''):lower() end
 -- A template's {names} are filled from the entry (id) and its args when an action runs.
 
 -- The game's items: facts maps an item's data id to { label, category, published, equippable }.
--- An action with ids (from the game's own list, list_actions) is offered only for the items it holds.
+-- An action with ids (from the game's own list, list_actions) is offered only for the items it holds;
+-- an item no action is offered for is left out.
 -- Same-named items are told apart by their data id in detail.
 function M.items(facts, actions, show_unpublished, hidden_categories)
   local out = {}
@@ -19,14 +20,14 @@ function M.items(facts, actions, show_unpublished, hidden_categories)
   for id, f in pairs(facts or {}) do
     local hidden = false
     for _, c in ipairs(hidden_categories or {}) do hidden = hidden or f.category == c end
-    if (f.published or show_unpublished) and f.label ~= '' and not (hidden and not show_unpublished) then
-      local acts = {}
-      for _, a in ipairs(actions or {}) do
-        local held = not a.ids or a.ids[id]
-        if (not a.equippable or f.equippable) and held then
-          acts[#acts + 1] = { label = a.label, line = a.line }
-        end
+    local acts = {}
+    for _, a in ipairs(actions or {}) do
+      local held = not a.ids or a.ids[id]
+      if (not a.equippable or f.equippable) and held then
+        acts[#acts + 1] = { label = a.label, line = a.line }
       end
+    end
+    if (f.published or show_unpublished) and f.label ~= '' and not (hidden and not show_unpublished) and #acts > 0 then
       out[#out + 1] = { key = 'item:' .. id, id = id, name = f.label, kind = 'item',
         detail = named[f.label] > 1 and ((f.category ~= '' and f.category .. ' · ' or '') .. id)
           or (f.category ~= '' and f.category or id), actions = acts,
@@ -274,6 +275,58 @@ function M.draft(entry, action, values)
   if line then return line end
   local head = tostring(action.line):match('^(.-){' .. missing .. '}') or ''
   return (M.line(entry, { line = head }, values) or head) .. ' '
+end
+
+-- Rows that can be for someone else: the game's items, and the server's per-player commands (heal).
+function M.for_anyone(e) return e ~= nil and (e.kind == 'item' or e.per_player == true) end
+
+-- What Enter does with the palette as it stands; the palette shows it before Enter and does it on Enter.
+-- s: text (the search line), search and count (text split by the caller), entry and action (the chosen
+-- row and its chosen action), clicked (the row itself was double clicked), game (the game's command
+-- names in lower case), word, host (the server's command list), who (another player's name or everyone,
+-- the word for all players), for_others (the template), typed (a typed line as it goes: { line, here }).
+-- Returns nil when there is nothing to send; { missing, draft } when the action needs an argument
+-- nobody gave (draft: the line up to it); else { line, here (this PC's console), keep (the line for
+-- the history), typed (the search line went as typed), confirm (it is for everyone) }.
+-- The typed line goes when no row is chosen, or when it is a command followed by what it needs
+-- ("give john glass 10", "DayOnly 1"). A row named by every word typed still wins over that, unless
+-- it is the command itself: "fly trap" sends the Fly Trap row, not Fly.
+function M.pending(s)
+  local e, text = s.entry, tostring(s.text or '')
+  if e and not s.action then return nil end
+  local first = lower(text:match('^%s*(%S+)%s+%S') or '')
+  local host = type(s.host) == 'table' and s.host or {}
+  local command = first ~= '' and ((s.game or {})[first] ~= nil or first == lower(s.word)
+    or (host.commands or {})[first] ~= nil or (host.verbs or {})[first] ~= nil)
+  local named = e ~= nil and lower(e.name) ~= first
+  for w in lower(s.search):gmatch('%S+') do named = named and lower(e.name):find(w, 1, true) ~= nil end
+  if not e or (command and not s.clicked and not named) then
+    local t = s.typed(text)
+    return t and { line = t.line, here = t.here, keep = text, typed = true }
+  end
+  local line, missing = M.line(e, s.action, { count = s.count })
+  if not line then return { missing = missing, draft = M.draft(e, s.action, { count = s.count }) } end
+  if s.who and M.for_anyone(e) then
+    line = M.for_others(s.for_others, s.word, s.who, line)
+    return { line = line, keep = line, confirm = s.who == s.everyone }
+  end
+  if s.action.local_run then return { line = line, here = true, keep = line } end
+  if e.kind == 'server' or e.kind == 'recent' or e.kind == 'own' then
+    local t = s.typed(line)
+    return t and { line = t.line, here = t.here, keep = line }
+  end
+  return { line = line, keep = line }
+end
+
+-- The tab Alt and n shows: the nth of count tabs that is not hidden (hidden[i] true). Nil past the last.
+function M.nth_shown(hidden, count, n)
+  for i = 1, count do
+    if not hidden[i] then
+      n = n - 1
+      if n == 0 then return i end
+    end
+  end
+  return nil
 end
 
 -- Runs the queue's steps one at a time, each handed to later (which runs it on a later frame), then
