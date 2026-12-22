@@ -14,7 +14,8 @@ return {
   -- the log says which. since: the first UE4SS release whose documentation lists them all.
   ue4ss = { since = '4.0.0', needs = { 'ExecuteInGameThread', 'ExecuteInGameThreadWithDelay',
     'LoopInGameThreadWithDelay', 'CancelDelayedAction', 'RegisterKeyBind', 'RegisterHook',
-    'StaticFindObject', 'StaticConstructObject', 'FindAllOf', 'FindFirstOf', 'FText', 'Key', 'ModifierKey' } },
+    'StaticFindObject', 'StaticConstructObject', 'FindAllOf', 'FindObjects', 'FindFirstOf', 'FText', 'Key',
+    'ModifierKey' } },
   -- Keys while the palette shows: back closes it; up and down move the choice; run sends the chosen
   -- row's action at once (or, when nothing matches, the typed line); edit_key puts the exact line it
   -- would send into the search line instead, to change before Enter; action_keys (with action_modifier)
@@ -212,6 +213,7 @@ return {
     entries = '{items} items, {game} game commands, {server} server commands, {own} own rows, '
       .. '{macros} macros from {from}',
     prepared = 'rows read in {ms} ms over {steps} frames, longest {longest} ms',
+    no_commands = 'no game command was found, so the Game tab is not shown',
     no_lists = "the game's item lists could not be read; items offer the actions in item_actions",
     no_answers = 'server answers show only as the game card: {error}',
     own_bad = 'not read: {error}',

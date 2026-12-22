@@ -253,7 +253,7 @@ local function prepare(pc, done)
     end
   end)
   step('finding the game functions', function()
-    local all, out = FindAllOf(G.function_class) or {}, {}
+    local all, out = FindObjects(0, G.function_class, nil, 0, 0, false) or {}, {}
     for first = 1, #all, CFG.functions_per_step do
       step('reading game commands', function()
         for i = first, math.min(first + CFG.functions_per_step - 1, #all) do
@@ -261,7 +261,9 @@ local function prepare(pc, done)
         end
       end)
     end
-    step('keeping the game commands', function() if next(out) then commands = out end end)
+    step('keeping the game commands', function()
+      if next(out) then commands = out else say('no_commands') end
+    end)
   end)
   for n, want in ipairs(CFG.list_actions) do
     local def, before = G.lists[want.list], nil
