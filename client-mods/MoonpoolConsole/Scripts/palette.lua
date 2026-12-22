@@ -86,39 +86,27 @@ if host and host.protocol ~= CFG.host_protocol then
 end
 local WORD = (host and host.word) or CFG.word
 
--- The game's own command names (lowercase -> name), from this player's cheat manager classes, and
--- each one's parameters ({ name, kind }) for its signature. Read once, found or not: it looks at
--- every object the game has.
-local commands, commands_read, params = nil, false, {}
+-- The game's own command names (lowercase -> name) and each one's parameters ({ name, kind }) for its
+-- signature: every function a cheat manager class owns. They are read at the first opening, a part
+-- per frame, from the game's functions themselves and not by walking the class (ForEachFunction,
+-- GetSuperStruct), which crashes the loader on some builds of the game. Nil until read, or when none
+-- was found.
+local commands, params = nil, {}
 local KINDS = { StrProperty = 'text', NameProperty = 'name', TextProperty = 'text', IntProperty = 'number',
   FloatProperty = 'number', DoubleProperty = 'number', BoolProperty = '0 or 1' }
-local function game_commands()
-  if commands_read then return commands end
-  commands_read = true
-  local out, n = {}, 0
-  -- Every function owned by a cheat manager class, found through the object list and not by walking
-  -- the class (ForEachFunction, GetSuperStruct), which crashes the loader on some builds of the game.
-  pcall(function()
-    ForEachUObject(function(fn)
-      local cn, owner
-      pcall(function() cn = fn:GetClass():GetFName():ToString() end)
-      if cn ~= 'Function' then return end
-      pcall(function() owner = fn:GetOuter():GetFName():ToString() end)
-      if not (owner and owner:find('CheatManager', 1, true)) then return end
-      local name = fn:GetFName():ToString()
-      if out[name:lower()] then return end
-      out[name:lower()], n = name, n + 1
-      local list = {}
-      pcall(function() fn:ForEachProperty(function(p)
-        local pname, pclass = p:GetFName():ToString(), p:GetClass():GetFName():ToString()
-        if pname ~= 'ReturnValue' then list[#list + 1] = { name = pname, kind = KINDS[pclass] or pclass } end
-      end) end)
-      params[name] = list
-    end)
-  end)
-  if n == 0 then return nil end
-  commands = out
-  return out
+local function game_commands() return commands end
+local function add_command(out, fn)
+  local owner = fn:GetOuter()
+  if not (valid(owner) and owner:GetFName():ToString():find(G.cheat_owner, 1, true)) then return end
+  local name = fn:GetFName():ToString()
+  if out[name:lower()] then return end
+  out[name:lower()] = name
+  local list = {}
+  pcall(function() fn:ForEachProperty(function(p)
+    local pname, pclass = p:GetFName():ToString(), p:GetClass():GetFName():ToString()
+    if pname ~= 'ReturnValue' then list[#list + 1] = { name = pname, kind = KINDS[pclass] or pclass } end
+  end) end)
+  params[name] = list
 end
 -- A line as typed, as it goes (route.typed). A macro runs on this PC, which sends its lines one by one;
 -- the server refuses it whole.
@@ -233,9 +221,10 @@ local function macros_from(list)
   for _, it in ipairs(list.items) do out[#out + 1] = { name = it.title, id = it.id } end
   return out, catalog.list_line(list.command)
 end
-local shell_widget, shell_ui  -- below, with the palette's layout
+local shell_widget, shell_ui, show_reading  -- below, with the palette's layout
 -- Makes the palette and reads every row at the first opening, one piece per frame (catalog.stage), so
--- the game never stops for the whole of it at once; done runs once entries is filled.
+-- the game never stops for the whole of it at once. The palette's frame shows as soon as it is made,
+-- saying the rows are being read; done runs once entries is filled.
 local function prepare(pc, done)
   local t0, longest, steps = os.clock(), 0, 0
   local panel
@@ -251,7 +240,7 @@ local function prepare(pc, done)
     end
   end
   step('finding the panel', function() panel = shell_widget(pc) end)
-  step('building the palette', function() if panel then shell_ui(panel) end end)
+  step('building the palette', function() if panel and shell_ui(panel) then show_reading() end end)
   step('finding the list widget', function() known(G.list_widget) end)
   step('finding the items', function()
     local assets = live(G.item_class)
@@ -263,7 +252,17 @@ local function prepare(pc, done)
       end)
     end
   end)
-  step('reading the game commands', function() game_commands() end)
+  step('finding the game functions', function()
+    local all, out = FindAllOf(G.function_class) or {}, {}
+    for first = 1, #all, CFG.functions_per_step do
+      step('reading game commands', function()
+        for i = first, math.min(first + CFG.functions_per_step - 1, #all) do
+          if valid(all[i]) then pcall(add_command, out, all[i]) end
+        end
+      end)
+    end
+    step('keeping the game commands', function() if next(out) then commands = out end end)
+  end)
   for n, want in ipairs(CFG.list_actions) do
     local def, before = G.lists[want.list], nil
     lists[n] = { label = want.label, ids = {} }
@@ -500,7 +499,8 @@ local function build_ui(w)
     set_text(word, h.label .. ' (')
     add(group, word, margin(0, 3, 4, 0), true)
     local cap = text_block(tree, CFG.sizes.small, C.accent)
-    u.hint_caps[#u.hint_caps + 1] = { cap = cap, key = h.key }  -- written at each opening
+    set_text(cap, route.hint(h.key, CFG, { tabs = #CFG.tabs }))
+    u.hint_caps[#u.hint_caps + 1] = { cap = cap, key = h.key }  -- written again at each opening
     local frame = make(tree, G.border)
     ucall(frame, G.set_brush_color, C.key)
     ucall(frame, G.set_border_padding, margin(5, 1))
@@ -543,6 +543,14 @@ function shell_ui(w)
   if not ui then return nil end
   shell, shown = w, false
   return w
+end
+-- While the rows are read at the first opening: the palette's frame and one line, taking no input.
+function show_reading()
+  for _, r in ipairs(ui.rows) do ucall(r.frame, G.set_visibility, G.collapsed) end
+  ucall(ui.for_row, G.set_visibility, G.collapsed)
+  set_text(ui.receipt, CFG.text.reading)
+  set_color(ui.receipt, C.muted)
+  ucall(shell, G.set_visibility, G.shown)
 end
 local function make_shell(pc)
   local w = shell_widget(pc)
@@ -922,12 +930,15 @@ function toggle()
   if want and not entries then
     if preparing then return end
     preparing = true
-    prepare(pc, function()
+    local started, err = pcall(prepare, pc, function()
       preparing = false
       local now
-      pcall(function() now = pc.Pawn end)
-      if valid(shell) and ui and valid(now) and not shown then busy = false; toggle() end
+      if valid(pc) then pcall(function() now = pc.Pawn end) end
+      if valid(shell) and ui and valid(now) and not shown then busy = false; toggle()
+      -- The player left the world meanwhile: the frame that said the rows were being read goes.
+      elseif valid(shell) and not shown then ucall(shell, G.set_visibility, G.hidden) end
     end)
+    if not started then preparing = false; error(err, 0) end
     return
   end
   local w = make_shell(pc)
