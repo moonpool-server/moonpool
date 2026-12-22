@@ -196,5 +196,32 @@ for _, name in ipairs({ 'config.lua', 'catalog.lua', 'palette.lua', 'route.lua',
   check(utf8.len(body) ~= nil, name .. ' is valid UTF-8')
 end
 
+-- main.lua as UE4SS loads it: with what it needs it binds its keys; without one of them it binds
+-- none and says which.
+do
+  local function load_mod(without)
+    local bound, said = 0, {}
+    local env = setmetatable({ print = function(s) said[#said + 1] = s end,
+      RegisterKeyBind = function() bound = bound + 1 end, RegisterHook = function() end,
+      Key = setmetatable({}, { __index = function(_, k) return k end }),
+      ModifierKey = setmetatable({}, { __index = function(_, k) return k end }) }, { __index = _G })
+    env._G = env
+    for _, name in ipairs(cfg.ue4ss.needs) do env[name] = env[name] or function() end end
+    if without then env[without] = nil end
+    env.dofile = function(path) return assert(loadfile(path, 't', env))() end
+    env.dofile(DIR .. 'main.lua')
+    return bound, table.concat(said)
+  end
+  local bound, said = load_mod()
+  check(bound > 10 and said:find('F2 shows and closes', 1, true),
+    'with a UE4SS that has what it needs, the keys are bound')
+  for _, name in ipairs(cfg.ue4ss.needs) do
+    bound, said = load_mod(name)
+    check(bound == 0 and said:find('this UE4SS has no ' .. name .. ',', 1, true)
+      and said:find(cfg.ue4ss.since, 1, true),
+      'without ' .. name .. ' no key is bound and the log says so')
+  end
+end
+
 if failures > 0 then os.exit(1) end
 print('console client: ok')

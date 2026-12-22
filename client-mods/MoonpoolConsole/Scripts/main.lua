@@ -5,6 +5,10 @@ local DIR = debug.getinfo(1, 'S').source:gsub('^@', ''):gsub('main%.lua$', '')
 local palette = dofile(DIR .. 'palette.lua')
 local CFG = palette.config
 
+for _, name in ipairs(CFG.ue4ss.needs) do
+  if _G[name] == nil then return palette.say('no_ue4ss', { what = name, since = CFG.ue4ss.since }) end
+end
+
 -- A key bound to fn, which runs on the game thread; an error is logged, never thrown into the game.
 -- With trace on, each key is logged as it is acted on, so the last line before a crash names it.
 local function bind(name, fn, modifier)

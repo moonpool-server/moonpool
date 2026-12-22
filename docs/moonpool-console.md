@@ -4,12 +4,25 @@ A UE4SS mod for Subnautica 2: F2 opens one search over the game's items, its con
 
 ## What it needs
 
-- [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) installed for the game.
+- [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) installed for the game, in a build that has the delayed game-thread functions (`ExecuteInGameThreadWithDelay`, `LoopInGameThreadWithDelay`, `CancelDelayedAction`). Release 4.0.0 documents them; release 3.0.1 doesn't have them. Tested with experimental build v3.0.1-1190-gf673aac0, the one a Moonpool server serves, and not yet with 4.0.0. Without them the mod binds no key and says so in `UE4SS.log`.
 - Cheats allowed for you: in single player, or on a host that lets you run console cheats. The mod sends the game's own cheat lines; it unlocks nothing the game wouldn't run.
 
 ## Install
 
 Unzip `MoonpoolConsole-<version>.zip` into the game's `Subnautica2/Binaries/Win64/ue4ss/Mods`. The folder holds `enabled.txt`, so UE4SS starts it. F2 in the world opens it.
+
+## If F2 does nothing
+
+The mod writes to `Subnautica2/Binaries/Win64/ue4ss/UE4SS.log`, each line led by `[MoonpoolConsole]`.
+
+| In the log | Means |
+|---|---|
+| no `[MoonpoolConsole]` line at all | UE4SS didn't start the mod: check the folder is `ue4ss/Mods/MoonpoolConsole` and holds `enabled.txt` |
+| `this UE4SS has no ...` | this UE4SS build lacks a function the mod calls (What it needs, above) |
+| `F2 shows and closes the admin palette`, and nothing after a press | you aren't in the world yet: the panel opens once you have a body there |
+| `the game has no ...` or `the game did not create the panel` | a game update changed what the panel is built in; nothing shows on screen in that case |
+
+The first press in a session shows the panel's frame while it reads the game's items and commands, then opens it.
 
 ## What it does
 

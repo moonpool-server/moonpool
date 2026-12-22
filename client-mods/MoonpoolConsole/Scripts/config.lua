@@ -5,9 +5,17 @@ return {
   key = 'F2',
   -- After a press of the key, further presses are ignored for this long.
   toggle_gap_ms = 500,
-  -- The first opening reads the game's items this many per frame, with this long between its steps.
+  -- The first opening reads the game's items and its functions this many per frame, with this long
+  -- between its steps.
   items_per_step = 40,
+  functions_per_step = 2000,
   step_gap_ms = 10,
+  -- What this mod calls in UE4SS that not every UE4SS has: without one of them no key is bound and
+  -- the log says which. since: the first UE4SS release whose documentation lists them all.
+  ue4ss = { since = '4.0.0', needs = { 'ExecuteInGameThread', 'ExecuteInGameThreadWithDelay',
+    'LoopInGameThreadWithDelay', 'CancelDelayedAction', 'RegisterKeyBind', 'RegisterHook',
+    'StaticFindObject', 'StaticConstructObject', 'FindAllOf', 'FindObjects', 'FindFirstOf', 'FText', 'Key',
+    'ModifierKey' } },
   -- Keys while the palette shows: back closes it; up and down move the choice; run sends the chosen
   -- row's action at once (or, when nothing matches, the typed line); edit_key puts the exact line it
   -- would send into the search line instead, to change before Enter; action_keys (with action_modifier)
@@ -147,6 +155,7 @@ return {
     undo = 'Sent: {line}    Undo: {undo}',
     needs = 'Needs {arg}: Enter puts the line in the search to finish',
     missing = '{arg} is needed: type it and press Enter',
+    reading = "Reading the game's items and commands…",
     problems = 'Not read (fix the file and restart the game):',
     looking = 'Looking at {name}, {x} {y} {z} m',
     game_detail = "the game's command",
@@ -191,6 +200,7 @@ return {
   log = {
     tag = '[MoonpoolConsole] ',
     ready = '{key} shows and closes the admin palette',
+    no_ue4ss = 'this UE4SS has no {what}, so the palette is off; UE4SS {since} or newer has it',
     bad_key = 'config.lua names a key UE4SS does not know: {key}',
     failed = '{what} failed {tries} times: {error}',
     retried = '{what} needed {tries} tries',
@@ -203,6 +213,7 @@ return {
     entries = '{items} items, {game} game commands, {server} server commands, {own} own rows, '
       .. '{macros} macros from {from}',
     prepared = 'rows read in {ms} ms over {steps} frames, longest {longest} ms',
+    no_commands = 'no game command was found, so the Game tab is not shown',
     no_lists = "the game's item lists could not be read; items offer the actions in item_actions",
     no_answers = 'server answers show only as the game card: {error}',
     own_bad = 'not read: {error}',
@@ -267,6 +278,8 @@ return {
     set_auto_size = '/Script/UMG.CanvasPanelSlot:SetAutoSize',
     set_offsets = '/Script/UMG.CanvasPanelSlot:SetOffsets',
     set_z = '/Script/UMG.CanvasPanelSlot:SetZOrder',
+    function_class = 'Function',         -- every function of the game's
+    cheat_owner = 'CheatManager',        -- in the name of each class whose functions are its commands
     item_class = 'UWEItemType',
     item_label = 'Name',
     item_category = 'Category',          -- an item's category tag, its name in tag_name
