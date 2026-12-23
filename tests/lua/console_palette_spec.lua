@@ -66,6 +66,8 @@ function methods.CallFunction(self, fn, a)
   elseif path == G.set_font or path == G.textbox_font then rawset(self, 'font', a)
   elseif path == G.set_text_color then rawset(self, 'color', a.SpecifiedColor)
   elseif path == G.set_brush_color then rawset(self, 'brush', a)
+  elseif path == G.set_brush then rawset(self, 'shape', a)
+  elseif path == G.set_transform then rawset(self, 'transform', a)
   elseif path == G.set_content_color then rawset(self, 'tint', a)
   elseif path == G.set_wrap then rawset(self, 'wraps', a)
   elseif path == G.has_authority then return rawget(self, 'runs_world') == true
@@ -194,6 +196,25 @@ check(on_screen('> Gold') ~= nil and on_screen('no exact match; closest: 1') ~= 
 
 check(on_screen('[All]') and rawget(widgets(G.wrap_box)[1], 'children') == nil and #widgets(G.wrap_box) == 4,
   'the tabs sit in a box that wraps, as the key hints do')
+-- The game's look: its fonts by the size of a text, rounded boxes, capitals on tabs and actions.
+do
+  local outlined, round = 0, 0
+  for _, o in ipairs(widgets(G.border)) do
+    local shape = rawget(o, 'shape')
+    if shape and shape.DrawAs == G.rounded_box then
+      round = round + 1
+      if shape.OutlineSettings.Width == cfg.shapes.frame.width then outlined = outlined + 1 end
+    end
+  end
+  check(round > cfg.max_rows and outlined == 1,
+    'the panel, its rows and its chips are rounded boxes; the panel has an edge')
+  local tab_text, title = on_screen('[All]'), on_screen(cfg.text.title)
+  check(rawget(tab_text, 'transform') == G.to_upper and rawget(title, 'transform') == nil,
+    'a tab is drawn in capitals; a text with words of its own is not')
+  check(rawget(rawget(tab_text, 'font').FontObject, 'path') == G.fonts.heading
+    and rawget(rawget(box(), 'font').FontObject, 'path') == G.fonts.body,
+    "headings are in the game's heading font and the search line in its text font")
+end
 
 do
   local then_ = while_reading or {}
@@ -260,6 +281,13 @@ for _, o in ipairs(widgets(G.border)) do
   local b = rawget(o, 'brush')
   if b and b.R == 0 and b.G == 0 and b.B == 0 and b.A == 1 then black = black + 1 end
 end
+local edges = 0
+for _, o in ipairs(widgets(G.border)) do
+  local shape = rawget(o, 'shape')
+  local edge = shape and shape.OutlineSettings.Width > 0 and shape.OutlineSettings.Color.SpecifiedColor
+  if edge and edge.G == cfg.themes.contrast.edge.G and edge.R == cfg.themes.contrast.edge.R then edges = edges + 1 end
+end
+check(edges == 2, "the edges of the panel and the search line take the theme's colour")
 check(black == 1 and rawget(on_screen('> Next theme'), 'color').G == cfg.themes.contrast.text.G
   and cfg.colors.text.G ~= cfg.themes.contrast.text.G, 'Next theme recolours the panel and its text')
 local function typed_colour()

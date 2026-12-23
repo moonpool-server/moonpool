@@ -90,6 +90,8 @@ return {
     key = { R = 0.02, G = 0.1, B = 0.14, A = 1.0 },
     edge = { R = 0.287, G = 0.863, B = 0.982, A = 0.35 },
   },
+  -- Tabs, actions and the labels of lines and keys are drawn in capitals, as the game's own are.
+  caps = true,
   -- Which of the game's fonts (game.fonts) each text size is set in.
   faces = { title = 'heading', row = 'heading', small = 'heading', field = 'body', detail = 'body' },
   -- How the panel and its parts are drawn: a corner radius (screen units before scaling), and for an
@@ -381,6 +383,8 @@ return {
     },
     typeface = 'Default',
     border_brush = 'Background',
+    set_transform = '/Script/UMG.TextBlock:SetTextTransformPolicy',
+    to_upper = 2,                       -- ETextTransformPolicy::ToUpper
     set_brush = '/Script/UMG.Border:SetBrush',
     rounded_box = 4,                    -- ESlateBrushDrawType::RoundedBox
     fixed_radius = 0,                   -- ESlateBrushRoundingType::FixedRadius
