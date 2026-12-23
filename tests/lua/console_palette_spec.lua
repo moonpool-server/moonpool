@@ -1,0 +1,246 @@
+-- Tests for client-mods/MoonpoolConsole/Scripts/palette.lua, run against a stand-in for the game:
+-- objects that answer the calls the palette makes, and timers that run when the spec says so.
+--   lua5.4 tests/lua/console_palette_spec.lua   (from the repository root)
+-- It shows that the palette's own steps hold together (open, search, send, pin, settings, close).
+-- It does not show what the game does with a call; that is seen in the game.
+local DIR = 'client-mods/MoonpoolConsole/Scripts/'
+local cfg = dofile(DIR .. 'config.lua')
+local G = cfg.game
+
+local failures = 0
+local function check(cond, what)
+  if cond then print('ok ' .. what) else failures = failures + 1; print('not ok ' .. what) end
+end
+
+-- ---- the stand-in ------------------------------------------------------------------------------
+
+local made, sent, console, said, timers, loop = {}, {}, {}, {}, {}, nil
+local Object = {}
+local function object(fields)
+  local o = setmetatable(fields or {}, Object)
+  made[#made + 1] = o
+  return o
+end
+local methods = {}
+Object.__index = function(self, key)
+  if methods[key] then return methods[key] end
+  local child = object({ fname = tostring(key) })  -- a property nobody set: an object that says nothing
+  rawset(self, key, child)
+  return child
+end
+function methods.IsValid(self) return rawget(self, 'gone') ~= true end
+function methods.GetFullName(self) return rawget(self, 'full') or rawget(self, 'fname') or '' end
+function methods.GetFName(self) return { ToString = function() return rawget(self, 'fname') or '' end } end
+function methods.GetOuter(self) return rawget(self, 'outer') or object({ fname = 'Nothing' }) end
+function methods.GetClass(self) return object({ fname = rawget(self, 'class') or 'Object' }) end
+function methods.IsA() return true end
+function methods.GetAddress(self) return self end
+function methods.ToString(self) return rawget(self, 'text') or '' end
+function methods.GetArrayNum() return 0 end
+function methods.ForEachProperty(self, each) for _, p in ipairs(rawget(self, 'props') or {}) do each(p) end end
+function methods.Create()
+  local input = object({ fname = G.font_from, [G.label_font] = { FontObject = 1, TypefaceFontName = 'Regular' } })
+  return object({ class = G.panel_class, [G.tree] = object({ [G.root] = object({ children = { input } }) }) })
+end
+function methods.AddToViewport() end
+function methods.SetInputMode_GameAndUIEx() end
+function methods.SetInputMode_GameOnly() end
+function methods.ExecuteConsoleCommand(_, _, line) console[#console + 1] = line end
+function methods.ServerCheat(_, line) sent[#sent + 1] = line end
+function methods.CallFunction(self, fn, a)
+  local path = rawget(fn, 'path')
+  if path == G.set_text or path == G.textbox_set then rawset(self, 'text', a)
+  elseif path == G.textbox_get then return { ToString = function() return rawget(self, 'text') or '' end }
+  elseif path == G.set_font or path == G.textbox_font then rawset(self, 'font', a)
+  elseif path == G.set_text_color then rawset(self, 'color', a.SpecifiedColor)
+  elseif path == G.set_brush_color then rawset(self, 'brush', a)
+  elseif path == G.set_visibility then rawset(self, 'visibility', a)
+  elseif path == G.set_anchors then rawset(self, 'anchors', a)
+  elseif path == G.set_max_height then rawset(self, 'max_height', a)
+  elseif path == G.child_count then return #(rawget(self, 'children') or {})
+  elseif path == G.child_at then return rawget(self, 'children')[a + 1]
+  elseif path == G.add_child or path == G.add_to_canvas then return object({ fname = 'Slot' })
+  elseif path == G.has_focus or path == G.is_published then return true
+  elseif path == G.is_hovered or path == G.is_equippable or path == G.is_activated then return false
+  end
+  return nil
+end
+
+local player = object({ fname = 'Player', Pawn = object({ fname = 'Body' }) })
+local function item(id, label, folder)
+  return object({ fname = id, full = '/Game/Data/ItemType/' .. folder .. '/' .. id,
+    [G.item_label] = object({ text = label }),
+    [G.item_category] = object({ [G.tag_name] = object({ text = 'None' }) }) })
+end
+local items = { item('DA_Axe', 'Axe', 'Tools'), item('DA_Gold', 'Gold', 'Resource'),
+  item('DA_Coal', 'Coal', 'Resource') }
+local cheats = object({ fname = 'SN2' .. G.cheat_owner })
+local functions = { object({ fname = 'Slomo', outer = cheats,
+  props = { object({ fname = 'Rate', class = 'FloatProperty' }) } }), object({ fname = 'God', outer = cheats }) }
+local paths = {}
+
+-- A folder of its own for the files the palette keeps, so a run leaves nothing behind in the mod's.
+local home = os.tmpname()
+os.remove(home)
+local kept = { cfg.own_prefs, cfg.own_settings, cfg.own_commands, cfg.pins.file, cfg.history.file }
+local function file(name) return home .. cfg.home .. name end
+local function read(name)
+  local f = io.open(file(name), 'r')
+  local text = f and f:read('a')
+  if f then f:close() end
+  return text
+end
+local function write(name, text) local f = assert(io.open(file(name), 'w')); f:write(text); f:close() end
+
+local env = setmetatable({
+  print = function(s) said[#said + 1] = s end,
+  os = setmetatable({ getenv = function() return home end }, { __index = os }),
+  FText = function(s) return s end,
+  StaticFindObject = function(path)
+    paths[path] = paths[path] or object({ path = path, fname = path })
+    return paths[path]
+  end,
+  StaticConstructObject = function(class) return object({ class = rawget(class, 'path') }) end,
+  FindAllOf = function(class)
+    return ({ [G.controller] = { player }, [G.item_class] = items })[class] or {}
+  end,
+  FindFirstOf = function() return object({ gone = true }) end,
+  FindObjects = function() return functions end,
+  ExecuteInGameThreadWithDelay = function(_, fn) timers[#timers + 1] = fn end,
+  LoopInGameThreadWithDelay = function(_, fn) loop = fn; return 1 end,
+  CancelDelayedAction = function() loop = nil end,
+}, { __index = _G })
+env._G = env
+env.dofile = function(path) return assert(loadfile(path, 't', env))() end
+-- Everything waiting on a timer runs, and what that queues; then the search line is read once.
+local function settle()
+  local n = 0
+  while #timers > 0 and n < 2000 do n = n + 1; table.remove(timers, 1)() end
+  if loop then loop() end
+end
+local function log() return table.concat(said) end
+local function widgets(class)
+  local out = {}
+  for _, o in ipairs(made) do if rawget(o, 'class') == class then out[#out + 1] = o end end
+  return out
+end
+local function on_screen(text)
+  for _, o in ipairs(widgets(G.text_block)) do if rawget(o, 'text') == text then return o end end
+  return nil
+end
+
+-- ---- the palette, used as a player uses it -----------------------------------------------------
+
+local palette = env.dofile(DIR .. 'palette.lua')
+local function box() return widgets(G.textbox_class)[1] end
+local function type_in(text) rawset(box(), 'text', text); settle() end
+local function enter() palette.run(); settle() end
+
+palette.toggle()
+settle()
+check(log():find('3 items, 2 game commands', 1, true) ~= nil, 'the first opening reads the items and the commands')
+check(not log():find('could not be shown', 1, true) and not log():find(' failed ', 1, true),
+  'and nothing fails on the way: ' .. log():gsub('%s+', ' '):sub(-200))
+check(on_screen('[All]') ~= nil and on_screen('Items') ~= nil, 'the tab in use is marked in its text')
+check(on_screen('Server') and rawget(on_screen('Server'), 'text') == 'Server', 'the tabs are drawn')
+
+type_in('axe')
+check(on_screen('> Axe') ~= nil, 'a search finds the item, and the chosen row is marked in its text')
+check(on_screen('Enter sends: Item DA_Axe 1    · for more, type axe 10') ~= nil, 'the preview says what Enter sends')
+enter()
+check(sent[#sent] == 'Item DA_Axe 1' and on_screen('Sent: Item DA_Axe 1') ~= nil, 'Enter sends it, and says so')
+check(read(cfg.history.file) == 'Item DA_Axe 1\n', 'the line is kept in the history')
+
+type_in('gpld')
+check(on_screen('> Gold') ~= nil and on_screen('no exact match; closest: 1') ~= nil,
+  'a search one letter off shows the closest row and says it is not exact')
+
+type_in('slomo ')
+check(on_screen('Slomo  [ <Rate: number> ]') ~= nil, "a command's parameter is marked while its line is typed")
+
+-- Pin: the last action of a row; nothing is sent.
+type_in('axe')
+palette.step_action(-1)
+check(on_screen('[Pin]') ~= nil and on_screen(cfg.text.pin_preview) ~= nil, 'the last action of a row is Pin')
+local before = #sent
+enter()
+check(#sent == before and on_screen('Pinned: Axe') ~= nil and read(cfg.pins.file) == 'item:DA_Axe\n',
+  'Enter on Pin pins the row, keeps it, and sends nothing')
+type_in('')
+check(on_screen('> * Axe') ~= nil and on_screen('Pinned') ~= nil, 'the pinned row is first, marked')
+palette.step_action(-1)
+check(on_screen('[Unpin]') ~= nil, 'a pinned row offers Unpin')
+enter()
+check(read(cfg.pins.file) == '' and on_screen('Unpinned: Axe') ~= nil, 'and Unpin takes the pin away')
+
+-- Settings rows: applied to what is on screen, kept, and never sent.
+local function size_of(text) return rawget(on_screen(text), 'font').Size end
+type_in('text larger')
+local row_size = size_of('> Text larger')
+enter()
+check(size_of('> Text larger') == math.floor(cfg.sizes.row * 1.25 + 0.5) and size_of('> Text larger') > row_size,
+  'Text larger makes the text on screen larger at once')
+check(read(cfg.own_prefs):find('scale = 1.25', 1, true) ~= nil and #sent == before,
+  'and keeps it in the prefs file, with nothing sent')
+check(on_screen('Text larger: now 1.25') ~= nil, 'the receipt says what it is now')
+type_in('next theme')
+enter()
+local black = 0
+for _, o in ipairs(widgets(G.border)) do
+  local b = rawget(o, 'brush')
+  if b and b.R == 0 and b.G == 0 and b.B == 0 and b.A == 1 then black = black + 1 end
+end
+check(black == 1 and rawget(on_screen('> Next theme'), 'color').G == cfg.themes.contrast.text.G
+  and cfg.colors.text.G ~= cfg.themes.contrast.text.G, 'Next theme recolours the panel and its text')
+
+write(cfg.own_settings, 'return { scale = 1.5 }')
+write(cfg.own_commands, "return { { name = 'Daylight', line = 'DayOnly 1' } }")
+type_in('read my files again')
+enter()
+check(size_of('> Read my files again') == math.floor(cfg.sizes.row * 1.5 + 0.5),
+  "Read my files again lays the player's own settings on, over what the rows set")
+type_in('daylight')
+check(on_screen('> Daylight') ~= nil, "and reads the player's own rows")
+type_in('text larger')
+enter()
+check(on_screen('Now: 1.5, set in console-settings.lua: change it there') ~= nil
+  and read(cfg.own_prefs):find('scale = 1.25', 1, true) ~= nil,
+  "a setting the player's file names is left to that file, and the row says so")
+os.remove(file(cfg.own_settings))
+type_in('shipped settings')
+enter()
+check(read(cfg.own_prefs) == nil and size_of('> Shipped settings') == cfg.sizes.row,
+  'Shipped settings removes what the rows set and lays the shipped ones on')
+
+write(cfg.own_settings, 'return { scale = 9, key = 5 }')
+type_in('read my files again')
+enter()
+check(on_screen(cfg.text.problems) ~= nil and size_of('> Read my files again') == cfg.sizes.row,
+  'a file with a value outside its limits is said on screen, and the value is not used')
+
+type_in('resource')
+check(on_screen('> Coal') ~= nil and on_screen('Gold') ~= nil and on_screen('2 results') ~= nil,
+  "a category's name finds its items, and only them")
+
+-- The Items tab with nothing typed: the categories first; Enter on one fills the search.
+type_in('')
+palette.pick_tab(2)
+settle()
+check(on_screen('[Items]') ~= nil and on_screen('> Resource') ~= nil and on_screen('category · items: 2') ~= nil
+  and on_screen(cfg.text.fill_preview) ~= nil, 'the Items tab lists the categories first, most items first')
+enter()
+check(rawget(box(), 'text') == 'resource ' and #sent == before,
+  'Enter on a category fills the search and sends nothing')
+settle()
+check(on_screen('> Coal') ~= nil and on_screen('2 results') ~= nil, "which shows the category's items")
+
+palette.toggle()
+settle()
+local shell = widgets(G.panel_class)[1]
+check(rawget(shell, 'visibility') == G.hidden and loop == nil, 'the key closes it, and the reading stops')
+check(not log():find('could not be shown', 1, true) and not log():find(' failed ', 1, true),
+  'nothing failed along the way')
+
+for _, name in ipairs(kept) do os.remove(file(name)); os.remove(file(name) .. '.new') end
+if failures > 0 then os.exit(1) end
+print('console palette: ok')

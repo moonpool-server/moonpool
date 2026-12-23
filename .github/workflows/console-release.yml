@@ -37,6 +37,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends lua5.4 >/dev/null
           lua5.4 tests/lua/console_client_spec.lua
           lua5.4 tests/lua/console_catalog_spec.lua
+          lua5.4 tests/lua/console_palette_spec.lua
       - name: Zip the mod as it goes in ue4ss/Mods
         id: zip
         run: |
