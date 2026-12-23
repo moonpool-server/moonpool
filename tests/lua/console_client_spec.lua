@@ -57,6 +57,16 @@ do
   click()
   check(looks == 0, 'nothing is looked for while the panel is closed')
 end
+for size in pairs(cfg.sizes) do
+  check(cfg.game.fonts[cfg.faces[size]] ~= nil, 'the text size ' .. size .. " is set in one of the game's fonts")
+end
+for _, theme in ipairs(cfg.limits.theme) do
+  local colours = route.colours({ colors = cfg.colors, themes = cfg.themes, theme = theme })
+  for name, shape in pairs(cfg.shapes) do
+    check(shape.radius > 0 and (shape.outline == nil or colours[shape.outline] ~= nil),
+      'the shape ' .. name .. ' has a radius, and an edge colour the theme ' .. theme .. ' has')
+  end
+end
 check(type(cfg.key) == 'string' and type(cfg.word) == 'string' and cfg.tries >= 1, 'the settings name a key and a word')
 check(cfg.nav.UP_ARROW == -1 and cfg.nav.DOWN_ARROW == 1 and cfg.run_key == 'RETURN',
   'the arrow keys move the choice one row and Enter runs it (UE4SS key names)')

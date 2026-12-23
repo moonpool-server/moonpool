@@ -70,7 +70,7 @@ Enter on a row changes it at once and keeps it for the next start.
 | Row | Changes | Goes from, to |
 |---|---|---|
 | Text larger, Text smaller | text and spacing (`scale`) | 0.75 to 2, in steps of 0.25 |
-| Next theme | colours (`theme`): default, high contrast, light | |
+| Next theme | colours (`theme`): default (the game's own cyan and orange), high contrast, light | |
 | Panel left, right, up, down | where the panel sits (`layout`) | |
 | Panel wider, narrower | its width (`layout`) | |
 | More see-through, Less see-through | the panel's background (`opacity`) | 0.5 to 1 |
@@ -94,6 +94,20 @@ The rows keep their values in `console-prefs.lua`. A setting your own settings f
 - A mistake in either file shows in the panel when it opens and in `UE4SS.log`, with the file's name and line: Lua that doesn't compile, a name that isn't a setting, a value of another type than the setting's, a number outside its limits (`limits`). Where one value is wrong, the file's other settings still apply.
 - A change to the keys or the tabs takes a game restart. Anything else: restart, or Read my files again.
 - Every word the panel shows is a setting (`text`, `words`, `kinds`, `key_words`, the tab and row labels), so your settings file can put them in another language. No translation ships with the mod. The names of items and commands are the game's.
+
+### How it looks
+
+The default look follows the game's menus. Each part is a setting:
+
+| Setting | What it is | Shipped |
+|---|---|---|
+| `game.fonts` | the game's own fonts, found when the panel is built; if one isn't loaded the cheat panel's font is used | BeauSans SemiBold for headings, Rubik Medium for text |
+| `faces` | which of those each text size is set in | title, rows, tabs and labels in the heading font |
+| `caps` | tabs, actions and the labels of lines and keys in capitals | `true` |
+| `shapes` | corner radius of the panel, the search line, rows and chips, and the edge of the first two | 16, 8, 8, 6 |
+| `colors`, `themes` | every colour, per theme | |
+
+The orange of the chosen row is darker than the game's so white text on it keeps a contrast of 4.5 to 1.
 
 ## What it doesn't do
 

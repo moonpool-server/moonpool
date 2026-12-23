@@ -396,16 +396,21 @@ local shell, shown, ui, font
 -- What was made with a size, a colour or a padding of the settings', kept so a change of scale or
 -- theme can be laid on again (restyle): texts { widget, size name, colour name }, brushes { widget,
 -- colour name }, pads { slot or border, the call that sets it, the padding at scale 1 }.
-local styled = { texts = {}, brushes = {}, pads = {} }
+local styled = { texts = {}, brushes = {}, pads = {}, shapes = {} }
 local function make(tree, path)
   local cls = StaticFindObject(path)
   if not valid(cls) then say('missing', { what = path }); return nil end
   local w = StaticConstructObject(cls, tree)
   if valid(w) then return w end
 end
+-- The game's own menu fonts, found once when the palette is built (faces, by the names in
+-- CFG.faces); a size whose font is not loaded keeps the cheat panel's font.
+local faces = {}
 local function sized(size)
-  return { FontObject = font.FontObject, TypefaceFontName = font.TypefaceFontName,
-    Size = math.floor(CFG.sizes[size] * CFG.scale + 0.5) }
+  local face = faces[CFG.faces[size]]
+  local points = math.floor(CFG.sizes[size] * CFG.scale + 0.5)
+  if face then return { FontObject = face.object, TypefaceFontName = face.typeface, Size = points } end
+  return { FontObject = font.FontObject, TypefaceFontName = font.TypefaceFontName, Size = points }
 end
 local function set_color(t, color)
   if valid(t) then ucall(t, G.set_text_color, { SpecifiedColor = color, ColorUseRule = 0 }) end
@@ -421,6 +426,28 @@ end
 local function brush(border, color)
   ucall(border, G.set_brush_color, C[color])
   styled.brushes[#styled.brushes + 1] = { border, color }
+end
+-- A border drawn as the game draws its panels: a rounded box, with an outline when the shape has one.
+local function rounded(border, shape, again)
+  local s = CFG.shapes[shape]
+  if not (s and valid(border)) then return end
+  if not again then styled.shapes[#styled.shapes + 1] = { border, shape } end
+  pcall(function()
+    local b = border[G.border_brush]
+    local o, r = b.OutlineSettings, s.radius * CFG.scale
+    b.DrawAs = G.rounded_box
+    o.CornerRadii.X, o.CornerRadii.Y, o.CornerRadii.Z, o.CornerRadii.W = r, r, r, r
+    o.RoundingType = G.fixed_radius
+    o.Width = s.width or 0
+    local c, to = s.outline and C[s.outline] or G.clear, o.Color.SpecifiedColor
+    to.R, to.G, to.B, to.A = c.R, c.G, c.B, c.A
+    ucall(border, G.set_brush, b)
+  end)
+end
+-- Drawn in capitals, as the game draws its tabs and buttons; the text itself is not changed.
+local function caps(t)
+  if CFG.caps and valid(t) then ucall(t, G.set_transform, G.to_upper) end
+  return t
 end
 local function scaled(m)
   local k = CFG.scale
@@ -475,6 +502,12 @@ local function build_ui(w)
   end
   local label = find(root, G.font_from)
   pcall(function() font = label[G.label_font] end)
+  for name, path in pairs(G.fonts) do
+    pcall(function()
+      local object = StaticFindObject(path)
+      if valid(object) then faces[name] = { object = object, typeface = FName(G.typeface) } end
+    end)
+  end
   for i = 0, (ok and count or 0) - 1 do
     local got, child = ucall(root, G.child_at, i)
     if got and valid(child) then ucall(child, G.set_visibility, G.collapsed) end
@@ -485,6 +518,7 @@ local function build_ui(w)
   local col = make(tree, G.vertical)
   if not (u.frame and col) then return nil end
   brush(u.frame, 'surface')
+  rounded(u.frame, 'frame')
   pad(u.frame, G.set_border_padding, margin(CFG.padding, CFG.padding))
   ucall(u.frame, G.set_content, col)
   local placed, slot = ucall(root, G.add_to_canvas, u.frame)
@@ -508,13 +542,14 @@ local function build_ui(w)
     if not b then return nil end
     ucall(b, G.set_visibility, G.clickable)
     brush(b, 'row')
+    rounded(b, 'chip')
     pad(b, G.set_border_padding, m or margin(0, 0))
     ucall(b, G.set_content, content)
     return b
   end
   u.tab_areas = {}
   for i, tab in ipairs(CFG.tabs) do
-    local t = text_block(tree, 'small', 'muted')
+    local t = caps(text_block(tree, 'small', 'muted'))
     set_text(t, tab.label)
     u.tab_areas[i] = hit_area(t, margin(4, 2))
     add(tabs, u.tab_areas[i], margin(0, 1, 6, 0), 'wrap')
@@ -528,6 +563,7 @@ local function build_ui(w)
   u.box = make(tree, G.textbox_class)
   if not (field and u.box) then return nil end
   brush(field, 'field')
+  rounded(field, 'field')
   pad(field, G.set_border_padding, margin(10, 6))
   ucall(field, G.set_content, u.box)
   if font then ucall(u.box, G.textbox_font, sized('field')) end
@@ -553,6 +589,7 @@ local function build_ui(w)
     local detail = text_block(tree, 'detail', 'dim')
     if not (row and lines and name and detail) then return nil end
     brush(row, 'row')
+    rounded(row, 'row')
     pad(row, G.set_border_padding, margin(10, 4))
     ucall(row, G.set_content, lines)
     add(lines, name)
@@ -567,7 +604,7 @@ local function build_ui(w)
   local acts = make(tree, G.horizontal)
   u.acts, u.act_areas = {}, {}
   for i = 1, CFG.max_actions do
-    u.acts[i] = text_block(tree, 'row', 'muted')
+    u.acts[i] = caps(text_block(tree, 'row', 'muted'))
     u.act_areas[i] = hit_area(u.acts[i], margin(6, 2))
     add(acts, u.act_areas[i], margin(0, 0, 10, 0), true)
   end
@@ -577,7 +614,7 @@ local function build_ui(w)
   local for_row = make(tree, G.wrap_box)
   u.for_row, u.targets, u.target_areas = for_row, {}, {}
   local for_label = text_block(tree, 'small', 'muted')
-  set_text(for_label, CFG.text.for_label)
+  set_text(caps(for_label), CFG.text.for_label)
   add(for_row, for_label, margin(0, 3, 8, 0), 'wrap')
   for i = 1, CFG.max_targets do
     u.targets[i] = text_block(tree, 'small', 'muted')
@@ -592,7 +629,7 @@ local function build_ui(w)
   local amount_row = make(tree, G.wrap_box)
   u.amount_row, u.amounts, u.amount_areas = amount_row, {}, {}
   local amount_label = text_block(tree, 'small', 'muted')
-  set_text(amount_label, CFG.text.amount_label)
+  set_text(caps(amount_label), CFG.text.amount_label)
   add(amount_row, amount_label, margin(0, 3, 8, 0), 'wrap')
   for i = 1, #CFG.amounts do
     u.amounts[i] = text_block(tree, 'small', 'muted')
@@ -623,12 +660,13 @@ local function build_ui(w)
   for _, h in ipairs(CFG.hints) do
     local group = make(tree, G.horizontal)  -- one hint, kept on one line
     local word = text_block(tree, 'small', 'text')
-    set_text(word, h.label .. ' (')
+    set_text(caps(word), h.label .. ' (')
     add(group, word, margin(0, 3, 4, 0), true)
     local cap = text_block(tree, 'small', 'accent')
     set_text(cap, route.hint(h.key, CFG, { tabs = #CFG.tabs }))
     local frame = make(tree, G.border)
     brush(frame, 'key')
+    rounded(frame, 'chip')
     pad(frame, G.set_border_padding, margin(5, 1))
     ucall(frame, G.set_content, cap)
     add(group, frame, margin(0, 1, 4, 0), true)
@@ -909,6 +947,7 @@ local function restyle()
     set_color(t[1], C[t[3]])
   end
   for _, b in ipairs(styled.brushes) do ucall(b[1], G.set_brush_color, C[b[2]]) end
+  for _, s in ipairs(styled.shapes) do rounded(s[1], s[2], true) end
   for _, p in ipairs(styled.pads) do ucall(p[1], p[2], scaled(p[3])) end
   if font then ucall(ui.box, G.textbox_font, sized('field')) end
   ucall(ui.field, G.set_content_color, C.text)
