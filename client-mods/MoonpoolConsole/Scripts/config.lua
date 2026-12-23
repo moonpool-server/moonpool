@@ -277,7 +277,7 @@ return {
   home = '\\Moonpool',
   write_test = '\\console-write-test.tmp',
   -- The lines run from the palette, newest first (at most keep).
-  history = { file = '\\console-recent.txt', keep = 50, line_max = 400 },
+  history = { file = '\\console-recent.txt', keep = 15, line_max = 400 },
   -- The pinned rows, by their keys, in the order they were pinned (at most keep).
   pins = { file = '\\console-pins.txt', keep = 30, read_max = 16384 },
   -- What the Settings rows set: written by the palette, read like a player's own settings but before
