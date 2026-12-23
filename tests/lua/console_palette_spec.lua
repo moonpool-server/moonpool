@@ -403,6 +403,17 @@ click_on('[Give]')
 click_on('5')
 click_on('[Give]')
 check(#sent == before and on_screen('[5]') ~= nil, 'a click on an amount between two on an action sends nothing')
+-- A press that found nothing under the mouse keeps looking for a while; a newer press ends that.
+type_in('resource ')
+palette.click()
+click_on('Spawn')
+check(#sent == before and on_screen('[Spawn]') ~= nil,
+  'an older press still looking is not a second click on what a newer one hit')
+palette.click()
+click_on('[Spawn]')
+check(#sent == before, 'nor do two clicks with a press on nothing between them send')
+click_on('[Spawn]')
+check(#sent == before + 1, 'two presses in a row on it do')
 
 -- A name the server could take for someone else is not sent.
 others({ 'Jane', 'Jane Doe', 'Sam Reed' })

@@ -1159,10 +1159,14 @@ local function hovered(widget)
   local ok, over = ucall(widget, G.is_hovered)
   return ok and over == true
 end
-local last_click
+-- Two clicks send only when they are two presses in a row: a press on anything else in between,
+-- or one that found nothing, makes the next a first click.
+local last_click, press, press_now, press_before = nil, 0, 0, -1
 local function clicked(key)
+  local in_a_row = press_now == press_before + 1
+  press_before = press_now
   local twice
-  twice, last_click = catalog.double_click(last_click, key, os.clock(), CFG.double_click_s)
+  twice, last_click = catalog.double_click(in_a_row and last_click or nil, key, os.clock(), CFG.double_click_s)
   if twice then run(true) end
 end
 -- True when something was under the mouse.
@@ -1207,10 +1211,14 @@ local function click_at_mouse()
   end
   return false
 end
-local function click(tries)
-  if not (shown and ui) or click_at_mouse() then return end
+-- A newer press ends the looking of an older one, so one press is never two clicks.
+local function click(tries, mine)
+  if not tries then press = press + 1; mine = press end
+  if mine ~= press or not (shown and ui) then return end
+  press_now = mine
+  if click_at_mouse() then return end
   tries = tries or CFG.click_tries
-  if tries > 1 then ExecuteInGameThreadWithDelay(CFG.click_wait_ms, function() click(tries - 1) end) end
+  if tries > 1 then ExecuteInGameThreadWithDelay(CFG.click_wait_ms, function() click(tries - 1, mine) end) end
 end
 
 -- An answer the server sent this player, as the game's notification: shown in the receipt line while
