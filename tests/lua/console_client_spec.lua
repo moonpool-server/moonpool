@@ -230,5 +230,20 @@ do
   end
 end
 
+do
+  local rest, name = route.who('gold 5 @jo', 'mp')
+  check(rest == 'gold 5' and name == 'jo', 'a word led by @ names who it is for and leaves the search')
+  rest, name = route.who('@Jo gold', 'mp')
+  check(rest == 'gold' and name == 'Jo', 'wherever it is in the search')
+  rest, name = route.who('gold', 'mp')
+  check(rest == 'gold' and name == nil, 'a search with no @ names no one')
+  rest, name = route.who('MP @john heal', 'mp')
+  check(rest == 'MP @john heal' and name == nil, "a line for the server's console keeps its @")
+  rest, name = route.who('a@b.c gold', 'mp')
+  check(rest == 'a@b.c gold' and name == nil, 'an @ inside a word is not a name')
+  rest, name = route.who('gold @', 'mp')
+  check(rest == 'gold' and name == '', 'an @ alone names no one yet')
+end
+
 if failures > 0 then os.exit(1) end
 print('console client: ok')

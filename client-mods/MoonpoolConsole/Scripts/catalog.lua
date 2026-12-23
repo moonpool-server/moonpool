@@ -64,21 +64,41 @@ function M.game_commands(names, label, params)
   local out = {}
   for _, name in pairs(names or {}) do
     out[#out + 1] = { key = 'game:' .. name, name = name, kind = 'command', detail = label or '',
-      actions = { { label = 'Run', line = name } }, args = {}, signature = M.signature(name, (params or {})[name]) }
+      actions = { { label = 'Run', line = name } }, args = {}, params = (params or {})[name],
+      signature = M.signature(name, (params or {})[name]) }
   end
   return out
 end
 
 -- How a command is written: its name, then <name: kind> for each parameter, [name = default] for
--- one that may be left out.
-function M.signature(name, params)
+-- one that may be left out. now: the number of the parameter being typed, written as mark says
+-- (a template with {param}).
+function M.signature(name, params, now, mark)
   local parts = { name }
-  for _, p in ipairs(params or {}) do
-    if p.default ~= nil then parts[#parts + 1] = '[' .. p.name .. ' = ' .. tostring(p.default) .. ']'
-    elseif p.kind then parts[#parts + 1] = '<' .. p.name .. ': ' .. p.kind .. '>'
-    else parts[#parts + 1] = '<' .. p.name .. '>' end
+  for i, p in ipairs(params or {}) do
+    local part
+    if p.default ~= nil then part = '[' .. p.name .. ' = ' .. tostring(p.default) .. ']'
+    elseif p.kind then part = '<' .. p.name .. ': ' .. p.kind .. '>'
+    else part = '<' .. p.name .. '>' end
+    if i == now and mark then part = tostring(mark):gsub('{param}', function() return part end) end
+    parts[#parts + 1] = part
   end
   return table.concat(parts, '  ')
+end
+
+-- The signature of the command a typed line begins with, the parameter now being typed marked: nil
+-- until the command's name is followed by a space, and for a line that begins with no command.
+-- commands: lower case name -> an entry with params (and written, how its signature names it);
+-- word: the server's word, which may lead the line.
+function M.typing(text, word, commands, mark)
+  text = tostring(text or '')
+  local words = {}
+  for w in text:gmatch('%S+') do words[#words + 1] = w end
+  local at = (words[2] and lower(words[1]) == lower(word)) and 2 or 1
+  local c = words[at] and (commands or {})[lower(words[at])]
+  local given, open = #words - at, text:match('%s$') ~= nil
+  if not c or (given == 0 and not open) then return nil end
+  return M.signature(c.written or c.name, c.params, open and given + 1 or given, mark)
 end
 
 -- The server's commands, from host-commands.lua (written from the server's console.json when the mod
@@ -104,8 +124,9 @@ function M.host_commands(host)
       list[#list + 1] = { name = a.name, default = a.default, kind = a.kind }
     end
     out[#out + 1] = { key = 'host:' .. name, name = say, kind = 'server', detail = help_for(lower(say), host.help),
-      actions = { { label = 'Run', line = table.concat(template, ' ') } }, args = list,
-      signature = M.signature(word .. ' ' .. say, list), per_player = per_player == true }
+      actions = { { label = 'Run', line = table.concat(template, ' ') } }, args = list, params = list,
+      written = word .. ' ' .. say, signature = M.signature(word .. ' ' .. say, list),
+      per_player = per_player == true }
   end
   for name, c in pairs(host.commands) do add(name, c.aliases, c.args, c.per_player) end
   for name, aliases in pairs(host.verbs or {}) do add(name, aliases, {}) end
@@ -179,6 +200,39 @@ function M.for_others(template, word, who, line)
   end))
 end
 
+-- Which of targets ({ label, who } each, who nil for the player) a typed @name means, whatever the
+-- case: the one named exactly that, else the only one whose name (or whose word for the server, all)
+-- begins with it. Nil and how many begin with it when that is none or several.
+function M.target_named(targets, name)
+  name = lower(name)
+  local found, count = nil, 0
+  for i, t in ipairs(name ~= '' and targets or {}) do
+    if lower(t.label) == name or lower(t.who or '') == name then return i end
+    if lower(t.label):sub(1, #name) == name or lower(t.who or ''):sub(1, #name) == name then
+      found, count = found or i, count + 1
+    end
+  end
+  if count == 1 then return found end
+  return nil, count
+end
+-- The targets as the For line shows them in at most max places: { label, index } each. When there are
+-- more, the first and the last (everyone) stay, the chosen one stays, and one place says how many are
+-- not shown (more, a template with {count}; no index, so it cannot be clicked).
+function M.target_slots(targets, chosen, max, more)
+  local out = {}
+  if #targets <= max then
+    for i, t in ipairs(targets) do out[i] = { label = t.label, index = i } end
+    return out
+  end
+  local keep = max - 2  -- places before the count, the last place being everyone's
+  local hidden_chosen = chosen > keep and chosen < #targets
+  for i = 1, hidden_chosen and keep - 1 or keep do out[#out + 1] = { label = targets[i].label, index = i } end
+  if hidden_chosen then out[#out + 1] = { label = targets[chosen].label, index = chosen } end
+  out[#out + 1] = { label = (tostring(more):gsub('{count}', tostring(#targets - #out - 1))) }
+  out[#out + 1] = { label = targets[#targets].label, index = #targets }
+  return out
+end
+
 -- Whether a click on key (what was clicked) is the second of a double click, within window seconds of
 -- last, the click before. Returns that, and what to keep as the last click.
 function M.double_click(last, key, now, window)
@@ -222,19 +276,62 @@ function M.score(entry, query)
   return 2
 end
 
+-- Whether a is b with one letter wrong, missing, added or swapped with its neighbour. The first
+-- letter has to be right.
+local function one_off(a, b)
+  if math.abs(#a - #b) > 1 or a == b then return a == b end
+  local i = 1
+  while a:sub(i, i) == b:sub(i, i) do i = i + 1 end
+  if i == 1 then return false end
+  if #a < #b then return a:sub(i) == b:sub(i + 1) end
+  if #a > #b then return a:sub(i + 1) == b:sub(i) end
+  return a:sub(i + 1) == b:sub(i + 1)
+    or (a:sub(i, i) == b:sub(i + 1, i + 1) and a:sub(i + 1, i + 1) == b:sub(i, i) and a:sub(i + 2) == b:sub(i + 2))
+end
+-- Whether an entry nearly answers a query: each word typed is in its name or detail, or (a word of
+-- M.NEAR_FROM letters or more) is one letter off the start of a word of its name. "titanum" is near
+-- Titanium; "tita" is in it and needs no nearness.
+M.NEAR_FROM = 4
+function M.near(entry, query)
+  local name, text = lower(entry.name), lower(entry.name) .. ' ' .. lower(entry.detail)
+  local any = false
+  for w in lower(query):gmatch('%S+') do
+    any = true
+    if not text:find(w, 1, true) then
+      local close = false
+      for word in name:gmatch('%w+') do
+        for len = #w - 1, #w + 1 do
+          close = close or (#w >= M.NEAR_FROM and len <= #word and one_off(w, word:sub(1, len)))
+        end
+      end
+      if not close then return false end
+    end
+  end
+  return any
+end
+
 -- The entries that answer query, best first (then shorter, then A to Z with the server's own
 -- command before a game one of the same name), at most limit. kind limits them to one kind.
--- pinned names come first while nothing is typed.
+-- pinned keys come first while nothing is typed, in the order of their numbers (true: no order).
+-- When none has every word typed, the entries that nearly do (M.near) come back instead, and the
+-- third result is true.
 function M.search(entries, query, limit, kind, pinned)
-  local found = {}
+  local found, nearly = {}, false
   for _, e in ipairs(entries or {}) do
     if not kind or e.kind == kind then
       local s = M.score(e, query)
       if s then
-        if s == 3 and pinned and pinned[e.key] then s = -1 end
+        local rank = s == 3 and pinned and pinned[e.key]
+        if rank then s = (tonumber(rank) or 0) - 1e6 end
         found[#found + 1] = { e = e, s = s }
       end
     end
+  end
+  if #found == 0 then
+    for _, e in ipairs(entries or {}) do
+      if (not kind or e.kind == kind) and M.near(e, query) then found[#found + 1] = { e = e, s = 4 } end
+    end
+    nearly = #found > 0
   end
   table.sort(found, function(a, b)
     if a.s ~= b.s then return a.s < b.s end
@@ -247,7 +344,7 @@ function M.search(entries, query, limit, kind, pinned)
   end)
   local out = {}
   for i = 1, math.min(#found, limit or #found) do out[i] = found[i].e end
-  return out, #found
+  return out, #found, nearly
 end
 
 -- The line an action sends: its template with {id} and the args filled in; an arg not given takes
@@ -285,6 +382,7 @@ function M.for_anyone(e) return e ~= nil and (e.kind == 'item' or e.per_player =
 -- row and its chosen action), clicked (the row itself was double clicked), game (the game's command
 -- names in lower case), word, host (the server's command list), who (another player's name or everyone,
 -- the word for all players), for_others (the template), typed (a typed line as it goes: { line, here }).
+-- nobody: a name typed after @ that no player has; then { nobody } comes back and nothing is sent.
 -- Returns nil when there is nothing to send; { missing, draft } when the action needs an argument
 -- nobody gave (draft: the line up to it); else { line, here (this PC's console), keep (the line for
 -- the history), typed (the search line went as typed), confirm (it is for everyone) }.
@@ -294,6 +392,7 @@ function M.for_anyone(e) return e ~= nil and (e.kind == 'item' or e.per_player =
 function M.pending(s)
   local e, text = s.entry, tostring(s.text or '')
   if e and not s.action then return nil end
+  if s.nobody then return { nobody = s.nobody } end
   local first = lower(text:match('^%s*(%S+)%s+%S') or '')
   local host = type(s.host) == 'table' and s.host or {}
   local command = first ~= '' and ((s.game or {})[first] ~= nil or first == lower(s.word)

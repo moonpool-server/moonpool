@@ -30,6 +30,19 @@ function M.count(query)
   return search, math.floor(n)
 end
 
+-- A word that begins with @ in a search names who it is for: "gold 5 @jo" is a search for gold 5, for
+-- the player whose name begins with jo. Returns the search without that word, and the name (nil when
+-- there is none; the first when there are several). A line led by lead, the server's word, is a line
+-- for its console, where @ is the console's own: it comes back whole.
+function M.who(query, lead)
+  query = tostring(query)
+  if (query:match('^%s*(%S+)') or ''):lower() == tostring(lead):lower() then return query, nil end
+  local name
+  local rest = (' ' .. query):gsub('%s@(%S*)', function(n) name = name or n; return '' end)
+  if not name then return query, nil end
+  return (rest:match('^%s*(.-)%s*$')), name
+end
+
 -- The lines run from the palette, newest first: line goes to the front, once, and the list keeps at
 -- most max of them.
 function M.remember(recent, line, max)

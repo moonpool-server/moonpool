@@ -29,15 +29,16 @@ The first press in a session shows the panel's frame while it reads the game's i
 | Tab | From the game |
 |---|---|
 | Items | every item the game's own Item, Spawn or Equip list holds, with Give, Spawn and Equip where that list holds it, sent with those lists' own commands |
-| Game | the game's console commands, each with its parameters |
+| Game | the game's console commands, each with its parameters. While you type a command's line the parameter you're on is marked: `Slomo  [ <NewTimeDilation: number> ]` |
 | Macros | the game's own macros |
 | Mine | rows you add yourself (below) |
 | Recent | lines you ran, with Undo where one is known |
 
 | Key | Does |
 |---|---|
-| typing | searches; a number before or after the name is the count (`glass 10`, `10 glass`, `glass x10`) |
+| typing | searches; a number before or after the name is the count (`glass 10`, `10 glass`, `glass x10`). When nothing has every word you typed, rows one letter off show instead (`titanum` finds Titanium) and the count says `closest` |
 | Up, Down, PgUp, PgDn, or a click on a row | move the choice (the mouse wheel scrolls the list) |
+| Up on the first row, nothing typed | puts the last line you ran in the search field |
 | A double click on a row or an action | sends it, as Enter does |
 | Enter | does what the line under the list says: sends the chosen action, or the line as typed |
 | Tab | puts the exact line in the search field to change first |
@@ -61,6 +62,7 @@ A Moonpool server publishes this mod to its players with its own command list wr
 - a Server tab with the server's console commands;
 - the server's answer to a command, shown in the panel;
 - items for another player or everyone, run as them by the server. A line for everyone goes on a second Enter within 5 seconds (`confirm_s`).
+- `@` and the start of a player's name in the search picks who it's for (`gold 5 @jo`). The For line has 8 places (`max_targets`); with more players it counts the ones it leaves out, and `@name` still reaches them. A start no player has, or that two share, sends nothing and says so.
 
 What runs where:
 - **Checked by the server.** Every line that reaches a Moonpool server: game cheats, the lines a macro sends, server commands. Its cheat gate drops each one from anyone who isn't one of its admins ([docs/admin.md](admin.md)).
