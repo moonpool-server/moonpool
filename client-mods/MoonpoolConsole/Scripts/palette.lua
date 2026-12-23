@@ -585,6 +585,9 @@ local function build_ui(w)
     add(for_row, u.target_areas[i], margin(0, 0, 6, 2), 'wrap')
   end
   add(col, for_row, margin(0, 6, 0, 0))
+  -- Collapsed from the start, before the panel is first laid out: the first opening has the game's
+  -- own lists to build, and these two lines are empty until a row that has them is chosen.
+  ucall(for_row, G.set_visibility, G.collapsed)
   -- How many of an item: a click picks one of the amounts in the settings; a number typed wins.
   local amount_row = make(tree, G.wrap_box)
   u.amount_row, u.amounts, u.amount_areas = amount_row, {}, {}
@@ -597,6 +600,7 @@ local function build_ui(w)
     add(amount_row, u.amount_areas[i], margin(0, 0, 6, 2), 'wrap')
   end
   add(col, amount_row, margin(0, 4, 0, 0))
+  ucall(amount_row, G.set_visibility, G.collapsed)
   u.preview = text_block(tree, 'small', 'muted')
   ucall(u.preview, G.set_wrap, true)  -- a long line goes onto a second one, not past the frame
   add(col, u.preview, margin(0, 4, 0, 0))

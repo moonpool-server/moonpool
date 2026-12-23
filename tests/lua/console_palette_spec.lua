@@ -15,6 +15,7 @@ end
 -- ---- the stand-in ------------------------------------------------------------------------------
 
 local made, sent, console, said, timers, loop = {}, {}, {}, {}, {}, nil
+local while_reading
 local Object = {}
 local function object(fields)
   local o = setmetatable(fields or {}, Object)
@@ -49,6 +50,17 @@ function methods.ExecuteConsoleCommand(_, _, line) console[#console + 1] = line 
 function methods.ServerCheat(_, line) sent[#sent + 1] = line end
 function methods.CallFunction(self, fn, a)
   local path = rawget(fn, 'path')
+  if path == G.set_text and a == cfg.text.reading then
+    -- The palette says it is reading: whether its player and amount lines are laid out while the
+    -- game's lists open.
+    while_reading = {}
+    for _, o in ipairs(made) do
+      local label = rawget(o, 'text')
+      if label == cfg.text.for_label or label == cfg.text.amount_label then
+        while_reading[label] = rawget(rawget(o, 'inside'), 'visibility')
+      end
+    end
+  end
   if path == G.set_text or path == G.textbox_set then rawset(self, 'text', a)
   elseif path == G.textbox_get then return { ToString = function() return rawget(self, 'text') or '' end }
   elseif path == G.set_font or path == G.textbox_font then rawset(self, 'font', a)
@@ -182,6 +194,12 @@ check(on_screen('> Gold') ~= nil and on_screen('no exact match; closest: 1') ~= 
 
 check(on_screen('[All]') and rawget(widgets(G.wrap_box)[1], 'children') == nil and #widgets(G.wrap_box) == 4,
   'the tabs sit in a box that wraps, as the key hints do')
+
+do
+  local then_ = while_reading or {}
+  check(then_[cfg.text.for_label] == G.collapsed and then_[cfg.text.amount_label] == G.collapsed,
+    'the player and amount lines are not laid out while the first opening reads the game')
+end
 
 type_in('slomo ')
 check(on_screen('Slomo  [ <Rate: number> ]') ~= nil, "a command's parameter is marked while its line is typed")
