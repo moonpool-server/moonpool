@@ -108,6 +108,13 @@ check(cat.opposite('mp tag Cheat.Fly', rules) == 'mp untag Cheat.Fly', 'a captur
 check(cat.opposite('DayOnly 1', rules) == 'DayOnly 0' and cat.opposite('God', rules) == 'God',
   'a setting is set back; a toggle is pressed again')
 check(cat.opposite('Item DA_Glass 10', rules) == nil, 'nothing is offered where nothing undoes it')
+local tag_lines = dofile('client-mods/MoonpoolConsole/Scripts/config.lua').tag_lines
+check(cat.tag_of('ToggleGlobalTag Cheat.Fly', tag_lines) == 'Cheat.Fly'
+  and cat.tag_of('RemoveGlobalTag Cheat.Fly', tag_lines) == 'Cheat.Fly',
+  'the tag is read out of a line that sets one')
+check(cat.tag_of('God', tag_lines) == nil and cat.tag_of('ToggleGlobalTag', tag_lines) == nil
+  and cat.tag_of('mp tag Cheat.Fly', tag_lines) == nil,
+  "and no other line has one (a server's tag is the server's)")
 local mac = cat.macros({ { name = 'QuickNav', detail = 'fast travel' } })
 check(#mac == 1 and mac[1].kind == 'macro' and cat.line(mac[1], mac[1].actions[1]) == 'RunMacro QuickNav'
   and mac[1].actions[1].local_run, 'a macro runs through the game on this PC')
