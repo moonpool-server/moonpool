@@ -549,6 +549,31 @@ check(rawget(shell, 'visibility') == G.hidden and loop == nil, 'the key closes i
 check(not log():find('could not be shown', 1, true) and not log():find(' failed ', 1, true),
   'nothing failed along the way')
 
+-- A game without one of the fonts: what was set in it keeps the cheat panel's font.
+do
+  local from, find = #made, env.StaticFindObject
+  env.StaticFindObject = function(path)
+    if path == G.fonts.heading then return object({ gone = true, path = path }) end
+    return find(path)
+  end
+  local second = env.dofile(DIR .. 'palette.lua')
+  second.toggle()
+  settle()
+  local tab_text, field
+  for i = from + 1, #made do
+    local o = made[i]
+    if rawget(o, 'class') == G.text_block and rawget(o, 'text') == '[All]' then tab_text = o end
+    if rawget(o, 'class') == G.textbox_class then field = o end
+  end
+  local tab_font = tab_text and rawget(tab_text, 'font')
+  check(tab_font ~= nil and tab_font.FontObject == 1 and tab_font.TypefaceFontName == 'Regular'
+    and field ~= nil and rawget(rawget(field, 'font').FontObject, 'path') == G.fonts.body,
+    "a font the game has not loaded gives way to the cheat panel's; the other one is still used")
+  second.toggle()
+  settle()
+  env.StaticFindObject = find
+end
+
 for _, name in ipairs(kept) do os.remove(file(name)); os.remove(file(name) .. '.new') end
 os.remove(host_file)
 if failures > 0 then os.exit(1) end
