@@ -18,15 +18,21 @@ end
 local HOME = (os.getenv('LOCALAPPDATA') or '') .. CFG.home
 if not can_write(HOME) then HOME = DIR .. '..' end
 say('files', { folder = HOME })
--- A file written whole: to a name beside it first, which then takes its place, so a write that is
--- cut short leaves the old file. True when it was written.
+-- A file written whole: to a name beside it first, so a write that is cut short leaves the old file.
+-- The old file is moved aside while the new one takes its place and put back if that fails (a rename
+-- here does not replace a file that exists). True when it was written.
 local function write_whole(path, text)
   local ok = pcall(function()
     local f = assert(io.open(path .. '.new', 'w'))
     assert(f:write(text))
     assert(f:close())
-    os.remove(path)
-    assert(os.rename(path .. '.new', path))
+    os.remove(path .. '.old')
+    local had = os.rename(path, path .. '.old')
+    if not os.rename(path .. '.new', path) then
+      if had then os.rename(path .. '.old', path) end
+      error('not renamed')
+    end
+    os.remove(path .. '.old')
   end)
   return ok
 end
@@ -45,6 +51,10 @@ local prefs, own = {}, {}
 local function lay_on(settings)
   for _, file in ipairs({ CFG.own_prefs, CFG.own_settings }) do
     local refused, t = {}, values(HOME .. file)
+    -- Where the mod's files are and how far a file's Lua may run are not a file's to say.
+    for _, path in ipairs(settings.locked) do
+      if route.unset(t, path) then refused[#refused + 1] = route.fill(settings.text.locked, { name = path }) end
+    end
     route.merge(settings, t, refused, settings.limits)
     for _, why in ipairs(refused) do problem(file:match('([^\\]+)$') .. ': ' .. why) end
     if file == CFG.own_prefs then prefs = t or {} else own = t or {} end
@@ -98,7 +108,12 @@ local function trace(what, t) if CFG.trace then say('timing', { what = what, ms 
 
 local recent = {}
 local recent_file = HOME .. CFG.history.file
-pcall(function() for l in io.lines(recent_file) do recent[#recent + 1] = l end end)
+pcall(function()
+  for l in io.lines(recent_file) do
+    if #recent >= CFG.history.keep then break end
+    recent[#recent + 1] = l:sub(1, CFG.history.line_max)
+  end
+end)
 local function keep_recent() write_whole(recent_file, table.concat(recent, '\n') .. (#recent > 0 and '\n' or '')) end
 local function remember(ran)
   recent = route.remember(recent, ran, CFG.history.keep)
@@ -113,7 +128,7 @@ local function rank_pins()
 end
 do
   local f = io.open(pins_file, 'r')
-  if f then pins = route.pins(f:read('a')); f:close() end
+  if f then pins = route.pins(f:read(CFG.pins.read_max), CFG.pins.keep); f:close() end
   rank_pins()
 end
 
@@ -671,7 +686,7 @@ local nobody  -- what is wrong with a name typed after @ (no player, or several)
 local empty_tab = {}  -- tabs with nothing in them, not shown
 local targets, target = {}, 1  -- who an item is for: { label, who } each, who nil for the player
 local target_slots = {}        -- the ones the For line shows now (catalog.target_slots)
-local amount                   -- how many of an item, picked on the amount line; nil until one is
+local amount, amount_for       -- how many of an item, picked on the amount line, and that item's key
 -- The players now in the game, from its own player list (this player first, as "me"), then everyone.
 local function read_targets(pc)
   local out, mine = { { label = CFG.text.me } }, nil
@@ -700,11 +715,20 @@ local function pending(clicked)
   local e = found[chosen]
   local wanted, count = route.count((route.who(query or '', WORD)))
   local typed_count = count
-  if e and e.kind == 'item' then count = count or amount end
-  return catalog.pending({ text = query or '', search = wanted, count = count, entry = e, nobody = nobody,
+  local picked = e and e.kind == 'item' and amount_for == e.key and amount or nil
+  count = count or picked
+  -- A player picked for it is named to the server by the first word of the name; when that word
+  -- could mean someone else there, nothing is sent.
+  local unclear = nobody
+  local to = targets[target]
+  if not unclear and to and to.who and to.who ~= CFG.everyone_word and catalog.for_anyone(e)
+    and not catalog.first_word_clear(targets, target) then
+    unclear = route.fill(CFG.text.unclear_named, { name = to.label })
+  end
+  return catalog.pending({ text = query or '', search = wanted, count = count, entry = e, nobody = unclear,
     action = e and (e.actions[action] or e.actions[1]), clicked = clicked, game = game_commands(), word = WORD,
     host = host, who = targets[target] and targets[target].who, everyone = CFG.everyone_word,
-    for_others = CFG.for_others, typed = typed }), count, typed_count
+    for_others = CFG.for_others, typed = typed }), picked, typed_count
 end
 local function chosen_entry() return found[chosen] end
 -- The value a Settings row shows: the setting's own, and where it comes from when the player's
@@ -774,11 +798,11 @@ local function mark()
       ucall(ui.target_areas[i], G.set_brush_color, slot.index == target and C.chosen or C.row)
     end
   end
-  local p, _, typed_count = pending()
+  local p, picked, typed_count = pending()
   -- The amounts: for an item's own actions (not Pin). A typed number is the one in use, marked or not.
   local act_now = e and (e.actions[action] or e.actions[1])
   local has_amounts = e ~= nil and e.kind == 'item' and not (act_now and act_now.pin)
-  local amount_now = typed_count or amount or 1
+  local amount_now = typed_count or picked or 1
   ucall(ui.amount_row, G.set_visibility, has_amounts and G.shown or G.collapsed)
   for i, t in ipairs(ui.amounts) do
     local on = tostring(CFG.amounts[i]) == tostring(amount_now)
@@ -1145,7 +1169,7 @@ end
 local function click_at_mouse()
   for i, area in ipairs(ui.tab_areas) do
     -- The search starts empty on the tab clicked, so the mouse alone gets from one list to another.
-    if hovered(area) then tab = i; set_box(''); query = nil; return true end
+    if hovered(area) then tab = i; set_box(''); query = nil; last_click = nil; return true end
   end
   for i, r in ipairs(ui.rows) do
     if found[i] and hovered(r.frame) then
@@ -1159,11 +1183,18 @@ local function click_at_mouse()
     local slot = target_slots[i]
     if slot and hovered(area) then
       if slot.index then target = slot.index; mark() end
+      last_click = nil  -- a click elsewhere in between: the next one on a row or an action is a first
       return true
     end
   end
   for i, area in ipairs(ui.amount_areas) do
-    if hovered(area) then amount = CFG.amounts[i]; mark(); return true end
+    if hovered(area) then
+      local e = chosen_entry()
+      amount, amount_for = CFG.amounts[i], e and e.key
+      last_click = nil
+      mark()
+      return true
+    end
   end
   local e = chosen_entry()
   for i, area in ipairs(ui.act_areas) do
@@ -1290,7 +1321,7 @@ function toggle()
   if want then
     set_box('')
     query = nil
-    targets, target, amount = read_targets(pc), 1, nil
+    targets, target, amount, amount_for = read_targets(pc), 1, nil, nil
     show_hints()
     -- What was wrong with the player's own files, when something was; else what the player looks at.
     local wrong = {}

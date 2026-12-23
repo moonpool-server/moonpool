@@ -265,6 +265,20 @@ function M.for_others(template, word, who, line)
   end))
 end
 
+-- Whether the first word of targets[index]'s name means that player alone to the server, which takes
+-- a whole name first and then the start of one: no other player has that word as a whole name, or a
+-- name that starts with it.
+function M.first_word_clear(targets, index)
+  local mine = targets[index] and targets[index].who
+  if not mine then return true end
+  local word = lower(tostring(mine):match('^(%S+)') or '')
+  local whole = word == lower(mine)
+  for i, t in ipairs(targets) do
+    local other = i ~= index and t.who and lower(t.who)
+    if other and (other == word or (not whole and other:sub(1, #word) == word)) then return false end
+  end
+  return true
+end
 -- Which of targets ({ label, who } each, who nil for the player) a typed @name means, whatever the
 -- case: the one named exactly that, else the only one whose name (or whose word for the server, all)
 -- begins with it. Nil and how many begin with it when that is none or several.

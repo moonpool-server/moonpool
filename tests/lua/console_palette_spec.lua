@@ -388,6 +388,63 @@ check(on_screen('> heal') ~= nil and preview_starting('Enter sends: ' .. cfg.wor
   and rawget(rawget(on_screen(cfg.text.amount_label), 'inside'), 'visibility') == G.collapsed,
   "a server command for one player is picked the same way, with no amount line")
 
+-- An amount belongs to the item it was picked for, and a click in between is not half of a double click.
+click_on('Items')
+settle()
+click_on('> Resource')
+click_on('> Resource')
+settle()
+click_on('10')
+check(on_screen('[10]') ~= nil, 'the amount is marked for the item it was picked on')
+click_on('* Gold')
+check(on_screen('[1]') ~= nil and on_screen('[10]') == nil, 'and is not used for the next item')
+before = #sent
+click_on('[Give]')
+click_on('5')
+click_on('[Give]')
+check(#sent == before and on_screen('[5]') ~= nil, 'a click on an amount between two on an action sends nothing')
+
+-- A name the server could take for someone else is not sent.
+others({ 'Jane', 'Jane Doe', 'Sam Reed' })
+palette.toggle()
+settle()
+palette.toggle()
+settle()
+type_in('coal')
+click_on('Jane Doe')
+before = #sent
+enter()
+check(on_screen((cfg.text.unclear_named:gsub('{name}', 'Jane Doe'))) ~= nil and #sent == before,
+  'a player whose first name is another player\'s whole name is not sent to')
+click_on('Jane')
+check(preview_starting('Enter sends: ' .. cfg.word .. ' @Jane Item DA_Coal 1') ~= nil, 'the other one is')
+click_on('Sam Reed')
+check(preview_starting('Enter sends: ' .. cfg.word .. ' @Sam Item DA_Coal 1') ~= nil,
+  'and a name of two words nobody shares goes by its first')
+
+-- Clear pins, and what a player's file may not set.
+type_in('')
+click_on('Settings')
+settle()
+type_in('clear pins')
+enter()
+check(read(cfg.pins.file) == '' and on_screen('* Gold') == nil, 'Clear pins empties the pins and their file')
+write(cfg.own_settings, "return { history = { file = '\\\\..\\\\elsewhere.txt' }, own_steps = 5, scale = 1.25 }")
+type_in('read my')
+enter()
+local function said_on_screen(part)
+  for _, o in ipairs(widgets(G.text_block)) do
+    if tostring(rawget(o, 'text') or ''):find(part, 1, true) then return true end
+  end
+  return false
+end
+check(said_on_screen('history.file cannot be set in this file') and said_on_screen('own_steps cannot be set'),
+  "a player's file cannot say where the mod writes or how far its Lua runs, and is told so")
+check(palette.config.history.file == cfg.history.file and palette.config.own_steps == cfg.own_steps
+  and palette.config.scale == 1.25, 'those stay as shipped; the rest of the file is used')
+write(cfg.own_settings, 'return {}')
+enter()
+
 palette.toggle()
 settle()
 local shell = widgets(G.panel_class)[1]

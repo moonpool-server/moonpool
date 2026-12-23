@@ -276,6 +276,11 @@ do
     and route.get(got, 'scale.x') == nil, 'a setting is read by its path')
   local prefs = {}
   route.set(prefs, 'layout.left', 0.3)
+  local theirs = { history = { file = 'x', keep = 9 }, own_steps = 5 }
+  check(route.unset(theirs, 'history.file') and route.unset(theirs, 'own_steps') and theirs.history.keep == 9
+    and theirs.history.file == nil and not route.unset(theirs, 'pins.file') and not route.unset(nil, 'scale'),
+    'a setting is taken out by its path, and only when it is there')
+  check(#route.pins('a\nb\nc\n', 2) == 2, 'no more pins are read than are kept')
   route.set(prefs, 'scale', 1.25)
   check(prefs.layout.left == 0.3 and prefs.scale == 1.25, 'and written by it, the tables on the way made')
 

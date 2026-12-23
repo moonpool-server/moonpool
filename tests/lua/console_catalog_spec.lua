@@ -108,6 +108,16 @@ check(cat.opposite('mp tag Cheat.Fly', rules) == 'mp untag Cheat.Fly', 'a captur
 check(cat.opposite('DayOnly 1', rules) == 'DayOnly 0' and cat.opposite('God', rules) == 'God',
   'a setting is set back; a toggle is pressed again')
 check(cat.opposite('Item DA_Glass 10', rules) == nil, 'nothing is offered where nothing undoes it')
+do
+  local crew = { { label = 'Me' }, { label = 'Jane', who = 'Jane' }, { label = 'Jane Doe', who = 'Jane Doe' },
+    { label = 'Sam Reed', who = 'Sam Reed' }, { label = 'Samuel', who = 'Samuel' },
+    { label = 'Everyone', who = 'all' } }
+  check(cat.first_word_clear(crew, 1) and cat.first_word_clear(crew, 2),
+    'the player, and a whole name of one word, are clear to the server')
+  check(not cat.first_word_clear(crew, 3), "a first word that is someone else's whole name is not")
+  check(not cat.first_word_clear(crew, 4), "nor one that someone else's name starts with")
+  check(cat.first_word_clear(crew, 5), 'a longer name that starts with another first word is clear')
+end
 local tag_lines = dofile('client-mods/MoonpoolConsole/Scripts/config.lua').tag_lines
 check(cat.tag_of('ToggleGlobalTag Cheat.Fly', tag_lines) == 'Cheat.Fly'
   and cat.tag_of('RemoveGlobalTag Cheat.Fly', tag_lines) == 'Cheat.Fly',
