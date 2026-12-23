@@ -321,5 +321,26 @@ do
   check(slots(5, 4) == 'Me:1 John Smith:2 +2:nil Everyone:5', 'everyone chosen changes no place')
 end
 
+do
+  local row = { name = 'Text larger', detail = 'text', change = { { 'scale', 0.25 } } }
+  local e = cat.settings({ row })[1]
+  check(e.kind == 'setting' and e.name == 'Text larger' and #e.actions == 1, 'a Settings row is a row like the others')
+  local sent = 0
+  local p = cat.pending({ text = 'slomo 5', search = 'slomo', entry = e, action = e.actions[1],
+    game = { slomo = 'Slomo' }, word = 'mp', typed = function() sent = sent + 1; return { line = 'x' } end })
+  check(p.set == row and p.line == nil and sent == 0, 'a Settings row sends nothing, whatever was typed')
+end
+
+do
+  local shipped = cat.words
+  cat.words = { run = 'Los', change = 'Ändern' }
+  check(cat.game_commands({ god = 'God' })[1].actions[1].label == 'Los'
+    and cat.own({ { name = 'x', line = 'y' } })[1].actions[1].label == 'Los'
+    and cat.macros({ { name = 'm' } })[1].actions[1].label == 'Los'
+    and cat.settings({ { name = 's' } })[1].actions[1].label == 'Ändern',
+    "a row's action is named in the settings' words")
+  cat.words = shipped
+end
+
 if failures > 0 then os.exit(1) end
 print('console catalog: ok')

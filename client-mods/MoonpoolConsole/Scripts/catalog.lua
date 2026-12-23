@@ -4,6 +4,9 @@ local M = {}
 
 local function lower(s) return tostring(s or ''):lower() end
 
+-- The words the rows made here carry; the palette sets them from its settings (words).
+M.words = { run = 'Run', change = 'Change' }
+
 -- An entry: { key, name, detail, kind, actions = { { label, line = template } }, args = { {name, default} } }.
 -- A template's {names} are filled from the entry (id) and its args when an action runs.
 
@@ -64,7 +67,7 @@ function M.game_commands(names, label, params)
   local out = {}
   for _, name in pairs(names or {}) do
     out[#out + 1] = { key = 'game:' .. name, name = name, kind = 'command', detail = label or '',
-      actions = { { label = 'Run', line = name } }, args = {}, params = (params or {})[name],
+      actions = { { label = M.words.run, line = name } }, args = {}, params = (params or {})[name],
       signature = M.signature(name, (params or {})[name]) }
   end
   return out
@@ -124,7 +127,7 @@ function M.host_commands(host)
       list[#list + 1] = { name = a.name, default = a.default, kind = a.kind }
     end
     out[#out + 1] = { key = 'host:' .. name, name = say, kind = 'server', detail = help_for(lower(say), host.help),
-      actions = { { label = 'Run', line = table.concat(template, ' ') } }, args = list, params = list,
+      actions = { { label = M.words.run, line = table.concat(template, ' ') } }, args = list, params = list,
       written = word .. ' ' .. say, signature = M.signature(word .. ' ' .. say, list),
       per_player = per_player == true }
   end
@@ -148,7 +151,7 @@ function M.own(list)
         end
       end
     elseif type(e) == 'table' and type(e.line) == 'string' then
-      acts[1] = { label = 'Run', line = e.line, local_run = e.local_run == true }
+      acts[1] = { label = M.words.run, line = e.line, local_run = e.local_run == true }
     end
     if type(e) == 'table' and type(e.name) == 'string' and #acts > 0 then
       local args = {}
@@ -172,8 +175,19 @@ function M.macros(list, line)
   for _, m in ipairs(list or {}) do
     out[#out + 1] = { key = 'macro:' .. (m.id or m.name), name = m.name, kind = 'macro',
       detail = tostring(m.detail or ''), local_run = true,
-      actions = { { label = 'Run', line = (line or 'RunMacro {id}'), local_run = true } },
+      actions = { { label = M.words.run, line = (line or 'RunMacro {id}'), local_run = true } },
       id = m.id or m.name, args = {} }
+  end
+  return out
+end
+
+-- The Settings rows: { name, detail, change or act } each (config.lua, settings). A row sends
+-- nothing: its one action carries the row itself as set, which M.pending hands back.
+function M.settings(list)
+  local out = {}
+  for _, row in ipairs(list or {}) do
+    out[#out + 1] = { key = 'setting:' .. row.name, name = row.name, kind = 'setting', detail = row.detail or '',
+      actions = { { label = M.words.change, set = row } }, args = {} }
   end
   return out
 end
@@ -382,6 +396,7 @@ function M.for_anyone(e) return e ~= nil and (e.kind == 'item' or e.per_player =
 -- row and its chosen action), clicked (the row itself was double clicked), game (the game's command
 -- names in lower case), word, host (the server's command list), who (another player's name or everyone,
 -- the word for all players), for_others (the template), typed (a typed line as it goes: { line, here }).
+-- A Settings row comes back as { set = the row }: nothing is sent, whatever was typed.
 -- nobody: a name typed after @ that no player has; then { nobody } comes back and nothing is sent.
 -- Returns nil when there is nothing to send; { missing, draft } when the action needs an argument
 -- nobody gave (draft: the line up to it); else { line, here (this PC's console), keep (the line for
@@ -392,6 +407,7 @@ function M.for_anyone(e) return e ~= nil and (e.kind == 'item' or e.per_player =
 function M.pending(s)
   local e, text = s.entry, tostring(s.text or '')
   if e and not s.action then return nil end
+  if e and s.action.set then return { set = s.action.set } end
   if s.nobody then return { nobody = s.nobody } end
   local first = lower(text:match('^%s*(%S+)%s+%S') or '')
   local host = type(s.host) == 'table' and s.host or {}

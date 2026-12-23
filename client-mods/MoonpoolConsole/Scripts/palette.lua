@@ -6,9 +6,30 @@ local DIR = debug.getinfo(1, 'S').source:gsub('^@', ''):gsub('palette%.lua$', ''
 local CFG = dofile(DIR .. 'config.lua')
 local route = dofile(DIR .. 'route.lua')
 local catalog = dofile(DIR .. 'catalog.lua')
-local HOME = os.getenv('LOCALAPPDATA') or ''
 local SHIPPED_KEY = CFG.key
 local function say(key, v) print(CFG.log.tag .. route.fill(CFG.log[key], v) .. '\n') end
+-- Where the player's files and the palette's own are kept: the launcher's folder when there is one,
+-- else this mod's folder (Lua here can make no folder).
+local function can_write(folder)
+  local f = io.open(folder .. CFG.write_test, 'a')
+  if f then f:close(); os.remove(folder .. CFG.write_test) end
+  return f ~= nil
+end
+local HOME = (os.getenv('LOCALAPPDATA') or '') .. CFG.home
+if not can_write(HOME) then HOME = DIR .. '..' end
+say('files', { folder = HOME })
+-- A file written whole: to a name beside it first, which then takes its place, so a write that is
+-- cut short leaves the old file. True when it was written.
+local function write_whole(path, text)
+  local ok = pcall(function()
+    local f = assert(io.open(path .. '.new', 'w'))
+    assert(f:write(text))
+    assert(f:close())
+    os.remove(path)
+    assert(os.rename(path .. '.new', path))
+  end)
+  return ok
+end
 -- A player's own file, or the server's command list, for the table it returns (route.load_values).
 -- What is wrong with one is logged and kept in problems, which the palette shows at each opening.
 local problems = {}
@@ -18,12 +39,20 @@ local function values(path)
   if err then problem(err) end
   return t
 end
-do
-  local refused = {}
-  route.merge(CFG, values(HOME .. CFG.own_settings), refused)
-  for _, why in ipairs(refused) do problem(CFG.own_settings:match('([^\\]+)$') .. ': ' .. why) end
+-- The settings in use: the shipped ones, then what the Settings rows set (prefs), then the player's
+-- own file, which wins. own is that file's table, so a row can say when the file decides its setting.
+local prefs, own = {}, {}
+local function lay_on(settings)
+  for _, file in ipairs({ CFG.own_prefs, CFG.own_settings }) do
+    local refused, t = {}, values(HOME .. file)
+    route.merge(settings, t, refused, settings.limits)
+    for _, why in ipairs(refused) do problem(file:match('([^\\]+)$') .. ': ' .. why) end
+    if file == CFG.own_prefs then prefs = t or {} else own = t or {} end
+  end
 end
-local G, C = CFG.game, CFG.colors
+lay_on(CFG)
+local G, C = CFG.game, route.colours(CFG)
+catalog.words = CFG.words
 
 local function valid(o)
   local ok, v = pcall(function() return o ~= nil and o:IsValid() end)
@@ -70,13 +99,10 @@ local function trace(what, t) if CFG.trace then say('timing', { what = what, ms 
 local recent = {}
 local recent_file = HOME .. CFG.history.file
 pcall(function() for l in io.lines(recent_file) do recent[#recent + 1] = l end end)
+local function keep_recent() write_whole(recent_file, table.concat(recent, '\n') .. (#recent > 0 and '\n' or '')) end
 local function remember(ran)
   recent = route.remember(recent, ran, CFG.history.keep)
-  pcall(function()
-    local f = assert(io.open(recent_file, 'w'))
-    f:write(table.concat(recent, '\n'), '\n')
-    f:close()
-  end)
+  keep_recent()
 end
 
 local host = values(DIR .. CFG.host_commands)
@@ -92,8 +118,6 @@ local WORD = (host and host.word) or CFG.word
 -- GetSuperStruct), which crashes the loader on some builds of the game. Nil until read, or when none
 -- was found.
 local commands, params = nil, {}
-local KINDS = { StrProperty = 'text', NameProperty = 'name', TextProperty = 'text', IntProperty = 'number',
-  FloatProperty = 'number', DoubleProperty = 'number', BoolProperty = '0 or 1' }
 local function game_commands() return commands end
 local function add_command(out, fn)
   local owner = fn:GetOuter()
@@ -104,7 +128,7 @@ local function add_command(out, fn)
   local list = {}
   pcall(function() fn:ForEachProperty(function(p)
     local pname, pclass = p:GetFName():ToString(), p:GetClass():GetFName():ToString()
-    if pname ~= 'ReturnValue' then list[#list + 1] = { name = pname, kind = KINDS[pclass] or pclass } end
+    if pname ~= 'ReturnValue' then list[#list + 1] = { name = pname, kind = CFG.kinds[pclass] or pclass } end
   end) end)
   params[name] = list
 end
@@ -135,9 +159,10 @@ local function add_fact(facts, asset)
     category = category_of(asset) }
 end
 
-local entries  -- every row but the recent ones, built at the first opening
+local entries  -- every row but the recent ones, built at the first opening (gather)
 local by_command = {}  -- lower case name -> the row of a game or server command (the server's first)
 local function own_rows() return catalog.own(values(HOME .. CFG.own_commands)) end
+local parts  -- the rows by where they come from, so own rows and settings rows can be read again
 -- Objects of a class the game keeps (its one list view model, its one list widget, the player's
 -- controller), found once: each FindAllOf walks every object in the game, about 30 ms. Found again
 -- when one of them is gone, or when fresh is asked for.
@@ -223,6 +248,13 @@ local function macros_from(list)
   return out, catalog.list_line(list.command)
 end
 local shell_widget, shell_ui, show_reading  -- below, with the palette's layout
+-- Every row but the recent ones: the game's and the server's (parts), the player's own, the Settings rows.
+local function gather(mine)
+  entries = {}
+  for _, list in ipairs({ parts[1], parts[2], parts[3], parts[4], mine, catalog.settings(CFG.settings) }) do
+    for _, e in ipairs(list) do entries[#entries + 1] = e end
+  end
+end
 -- Makes the palette and reads every row at the first opening, one piece per frame (catalog.stage), so
 -- the game never stops for the whole of it at once. The palette's frame shows as soon as it is made,
 -- saying the rows are being read; done runs once entries is filled.
@@ -285,16 +317,14 @@ local function prepare(pc, done)
         CFG.items.hidden_categories)
       local game = catalog.game_commands(commands, CFG.text.game_detail, params)
       local server = catalog.host_commands(host)
-      local own = own_rows()
+      local mine = own_rows()
       local macros = catalog.macros(macro_list or CFG.macros, macro_line or CFG.run_macro)
-      entries, by_command = {}, {}
-      for _, list in ipairs({ items, server, game, macros, own }) do
-        for _, e in ipairs(list) do entries[#entries + 1] = e end
-      end
+      parts, by_command = { items, server, game, macros }, {}
+      gather(mine)
       for _, list in ipairs({ server, game }) do
         for _, e in ipairs(list) do by_command[e.name:lower()] = by_command[e.name:lower()] or e end
       end
-      say('entries', { items = #items, game = #game, server = #server, own = #own, macros = #macros,
+      say('entries', { items = #items, game = #game, server = #server, own = #mine, macros = #macros,
         from = macro_list and 'the game' or 'config.lua' })
       say('prepared', { ms = ms_since(t0), steps = steps, longest = longest })
     end)
@@ -307,9 +337,9 @@ end
 local function with_recent()
   local all, first = {}, {}
   for i, line in ipairs(recent) do
-    local acts = { { label = 'Run', line = line } }
+    local acts = { { label = CFG.words.run, line = line } }
     local undo = catalog.opposite(line, CFG.opposites, WORD)
-    if undo then acts[2] = { label = 'Undo', line = undo } end
+    if undo then acts[2] = { label = CFG.words.undo, line = undo } end
     all[#all + 1] = { key = 'recent:' .. i, name = line, kind = 'recent', detail = CFG.text.recent_detail,
       actions = acts, args = {} }
     first[all[#all].key] = i
@@ -321,6 +351,10 @@ end
 -- ---- the widgets -------------------------------------------------------------------------------
 
 local shell, shown, ui, font
+-- What was made with a size, a colour or a padding of the settings', kept so a change of scale or
+-- theme can be laid on again (restyle): texts { widget, size name, colour name }, brushes { widget,
+-- colour name }, pads { slot or border, the call that sets it, the padding at scale 1 }.
+local styled = { texts = {}, brushes = {}, pads = {} }
 local function make(tree, path)
   local cls = StaticFindObject(path)
   if not valid(cls) then say('missing', { what = path }); return nil end
@@ -328,7 +362,8 @@ local function make(tree, path)
   if valid(w) then return w end
 end
 local function sized(size)
-  return { FontObject = font.FontObject, TypefaceFontName = font.TypefaceFontName, Size = size }
+  return { FontObject = font.FontObject, TypefaceFontName = font.TypefaceFontName,
+    Size = math.floor(CFG.sizes[size] * CFG.scale + 0.5) }
 end
 local function set_color(t, color)
   if valid(t) then ucall(t, G.set_text_color, { SpecifiedColor = color, ColorUseRule = 0 }) end
@@ -337,20 +372,42 @@ local function text_block(tree, size, color)
   local t = make(tree, G.text_block)
   if not t then return nil end
   if font then ucall(t, G.set_font, sized(size)) end
-  set_color(t, color)
+  set_color(t, C[color])
+  styled.texts[#styled.texts + 1] = { t, size, color }
   return t
+end
+local function brush(border, color)
+  ucall(border, G.set_brush_color, C[color])
+  styled.brushes[#styled.brushes + 1] = { border, color }
+end
+local function scaled(m)
+  local k = CFG.scale
+  return { Left = m.Left * k, Top = m.Top * k, Right = m.Right * k, Bottom = m.Bottom * k }
+end
+local function pad(target, setter, m)
+  ucall(target, setter, scaled(m))
+  styled.pads[#styled.pads + 1] = { target, setter, m }
 end
 local function set_text(t, s) if valid(t) then ucall(t, G.set_text, FText(s or '')) end end
 -- in: the kind of box child goes in (nil a vertical one, true a horizontal one, 'wrap' a wrap box),
 -- for the padding call its slot takes.
-local function add(box, child, pad, in_kind)
+local function add(box, child, m, in_kind)
   local ok, slot = ucall(box, G.add_child, child)
-  if ok and valid(slot) and pad then
+  if ok and valid(slot) and m then
     local set = in_kind == 'wrap' and G.set_slot_padding_w or in_kind and G.set_slot_padding_h or G.set_slot_padding_v
-    ucall(slot, set, pad)
+    pad(slot, set, m)
   end
 end
 local function margin(l, t, r, b) return { Left = l, Top = t, Right = r or l, Bottom = b or t } end
+-- Where the palette sits and how tall its list may be, from the settings in use.
+local function place()
+  local at = CFG.layout
+  if valid(ui.frame_slot) then
+    ucall(ui.frame_slot, G.set_anchors,
+      { Minimum = { X = at.left, Y = at.top }, Maximum = { X = at.right, Y = at.top } })
+  end
+  ucall(ui.sized_box, G.set_max_height, CFG.list_height * CFG.scale)
+end
 
 -- The shell: the game's cheat panel, made once (or one an earlier load of this script left taken
 -- over), every part of it hidden, the palette added to its canvas.
@@ -385,13 +442,12 @@ local function build_ui(w)
   u.frame = make(tree, G.border)
   local col = make(tree, G.vertical)
   if not (u.frame and col) then return nil end
-  ucall(u.frame, G.set_brush_color, C.surface)
-  ucall(u.frame, G.set_border_padding, margin(CFG.padding, CFG.padding))
+  brush(u.frame, 'surface')
+  pad(u.frame, G.set_border_padding, margin(CFG.padding, CFG.padding))
   ucall(u.frame, G.set_content, col)
   local placed, slot = ucall(root, G.add_to_canvas, u.frame)
   if placed and valid(slot) then
-    local at = CFG.layout
-    ucall(slot, G.set_anchors, { Minimum = { X = at.left, Y = at.top }, Maximum = { X = at.right, Y = at.top } })
+    u.frame_slot = slot
     ucall(slot, G.set_alignment, { X = 0.0, Y = 0.0 })
     ucall(slot, G.set_auto_size, true)
     ucall(slot, G.set_offsets, { Left = 0.0, Top = 0.0, Right = 0.0, Bottom = 0.0 })
@@ -399,40 +455,40 @@ local function build_ui(w)
   end
 
   local tabs = make(tree, G.horizontal)
-  local title = text_block(tree, CFG.sizes.title, C.accent)
+  local title = text_block(tree, 'title', 'accent')
   set_text(title, CFG.text.title)
   add(tabs, title, margin(0, 0, 18, 0), true)
   u.tabs = {}
   -- Tabs, actions and rows each sit in a border of their own: the border is what reports the mouse
   -- over it (IsHovered), so a click can find its target.
-  local function hit_area(content, pad)
+  local function hit_area(content, m)
     local b = make(tree, G.border)
     if not b then return nil end
     ucall(b, G.set_visibility, G.clickable)
-    ucall(b, G.set_brush_color, C.row)
-    ucall(b, G.set_border_padding, pad or margin(0, 0))
+    brush(b, 'row')
+    pad(b, G.set_border_padding, m or margin(0, 0))
     ucall(b, G.set_content, content)
     return b
   end
   u.tab_areas = {}
   for i, tab in ipairs(CFG.tabs) do
-    local t = text_block(tree, CFG.sizes.small, C.muted)
+    local t = text_block(tree, 'small', 'muted')
     set_text(t, tab.label)
     u.tab_areas[i] = hit_area(t, margin(4, 2))
     add(tabs, u.tab_areas[i], margin(0, 1, 6, 0), true)
     u.tabs[i] = t
   end
-  u.count = text_block(tree, CFG.sizes.small, C.muted)
+  u.count = text_block(tree, 'small', 'muted')
   add(tabs, u.count, margin(0, 3, 0, 0), true)
   add(col, tabs, margin(0, 0, 0, 10))
 
   local field = make(tree, G.border)
   u.box = make(tree, G.textbox_class)
   if not (field and u.box) then return nil end
-  ucall(field, G.set_brush_color, C.field)
-  ucall(field, G.set_border_padding, margin(10, 6))
+  brush(field, 'field')
+  pad(field, G.set_border_padding, margin(10, 6))
   ucall(field, G.set_content, u.box)
-  if font then ucall(u.box, G.textbox_font, sized(CFG.sizes.field)) end
+  if font then ucall(u.box, G.textbox_font, sized('field')) end
   pcall(function() u.box[G.textbox_style][G.style_color] = { SpecifiedColor = C.text, ColorUseRule = 0 } end)
   add(col, field, margin(0, 0, 0, 8))
 
@@ -440,18 +496,18 @@ local function build_ui(w)
   -- list_height tall; up to max_rows rows are made once and reused for each search.
   local sized_box, scroll = make(tree, G.size_box), make(tree, G.scroll_box)
   if not (sized_box and scroll) then return nil end
-  ucall(sized_box, G.set_max_height, CFG.list_height)
+  u.sized_box = sized_box
   ucall(sized_box, G.set_content, scroll)
   add(col, sized_box)
   u.scroll = scroll
   for i = 1, CFG.max_rows do
     local row = make(tree, G.border)
     local lines = make(tree, G.vertical)
-    local name = text_block(tree, CFG.sizes.row, C.text)
-    local detail = text_block(tree, CFG.sizes.detail, C.dim)
+    local name = text_block(tree, 'row', 'text')
+    local detail = text_block(tree, 'detail', 'dim')
     if not (row and lines and name and detail) then return nil end
-    ucall(row, G.set_brush_color, C.row)
-    ucall(row, G.set_border_padding, margin(10, 4))
+    brush(row, 'row')
+    pad(row, G.set_border_padding, margin(10, 4))
     ucall(row, G.set_content, lines)
     add(lines, name)
     add(lines, detail)
@@ -459,13 +515,13 @@ local function build_ui(w)
     u.rows[i] = { frame = row, name = name, detail = detail }
   end
   -- How the chosen command is written: its parameters, under the list.
-  u.signature = text_block(tree, CFG.sizes.row, C.accent)
+  u.signature = text_block(tree, 'row', 'accent')
   add(col, u.signature, margin(0, 8, 0, 0))
   -- The chosen row's actions, one label each so a click can pick one.
   local acts = make(tree, G.horizontal)
   u.acts, u.act_areas = {}, {}
   for i = 1, 4 do
-    u.acts[i] = text_block(tree, CFG.sizes.row, C.muted)
+    u.acts[i] = text_block(tree, 'row', 'muted')
     u.act_areas[i] = hit_area(u.acts[i], margin(6, 2))
     add(acts, u.act_areas[i], margin(0, 0, 10, 0), true)
   end
@@ -473,26 +529,26 @@ local function build_ui(w)
   -- Who an item is for: the player, each other player in the game's own player list, everyone.
   local for_row = make(tree, G.horizontal)
   u.for_row, u.targets, u.target_areas = for_row, {}, {}
-  local for_label = text_block(tree, CFG.sizes.small, C.muted)
+  local for_label = text_block(tree, 'small', 'muted')
   set_text(for_label, CFG.text.for_label)
   add(for_row, for_label, margin(0, 3, 8, 0), true)
   for i = 1, CFG.max_targets do
-    u.targets[i] = text_block(tree, CFG.sizes.small, C.muted)
+    u.targets[i] = text_block(tree, 'small', 'muted')
     u.target_areas[i] = hit_area(u.targets[i], margin(6, 2))
     add(for_row, u.target_areas[i], margin(0, 0, 6, 0), true)
   end
   add(col, for_row, margin(0, 6, 0, 0))
-  u.preview = text_block(tree, CFG.sizes.small, C.muted)
+  u.preview = text_block(tree, 'small', 'muted')
   add(col, u.preview, margin(0, 4, 0, 0))
   -- What was sent, and the server's answer under it: wrapped, one line per line of the answer.
-  u.receipt = text_block(tree, CFG.sizes.small, C.accent)
+  u.receipt = text_block(tree, 'small', 'accent')
   add(col, u.receipt, margin(0, 6, 0, 0))
   u.answer_area = make(tree, G.border)
-  u.answer = text_block(tree, CFG.sizes.small, C.text)
+  u.answer = text_block(tree, 'small', 'text')
   if not (u.answer_area and u.answer) then return nil end
   ucall(u.answer, G.set_wrap, true)
-  ucall(u.answer_area, G.set_brush_color, C.field)
-  ucall(u.answer_area, G.set_border_padding, margin(8, 5))
+  brush(u.answer_area, 'field')
+  pad(u.answer_area, G.set_border_padding, margin(8, 5))
   ucall(u.answer_area, G.set_content, u.answer)
   ucall(u.answer_area, G.set_visibility, G.collapsed)
   add(col, u.answer_area, margin(0, 4, 0, 0))
@@ -501,17 +557,17 @@ local function build_ui(w)
   u.hints = {}
   for _, h in ipairs(CFG.hints) do
     local group = make(tree, G.horizontal)  -- one hint, kept on one line
-    local word = text_block(tree, CFG.sizes.small, C.text)
+    local word = text_block(tree, 'small', 'text')
     set_text(word, h.label .. ' (')
     add(group, word, margin(0, 3, 4, 0), true)
-    local cap = text_block(tree, CFG.sizes.small, C.accent)
+    local cap = text_block(tree, 'small', 'accent')
     set_text(cap, route.hint(h.key, CFG, { tabs = #CFG.tabs }))
     local frame = make(tree, G.border)
-    ucall(frame, G.set_brush_color, C.key)
-    ucall(frame, G.set_border_padding, margin(5, 1))
+    brush(frame, 'key')
+    pad(frame, G.set_border_padding, margin(5, 1))
     ucall(frame, G.set_content, cap)
     add(group, frame, margin(0, 1, 4, 0), true)
-    local close = text_block(tree, CFG.sizes.small, C.text)
+    local close = text_block(tree, 'small', 'text')
     set_text(close, ')')
     add(group, close, margin(0, 3, 0, 0), true)
     add(hints, group, margin(0, 0, 16, 2), 'wrap')
@@ -545,6 +601,7 @@ function shell_ui(w)
   if valid(shell) and ui then return shell end
   ui = build_ui(w)
   if not ui then return nil end
+  place()
   shell, shown = w, false
   return w
 end
@@ -601,12 +658,34 @@ local function pending(clicked)
     for_others = CFG.for_others, typed = typed }), count
 end
 local function chosen_entry() return found[chosen] end
--- The chosen row's colour, its actions and what Enter does; the row is scrolled into view.
+-- The value a Settings row shows: the setting's own, and where it comes from when the player's
+-- file decides it (the row then changes nothing).
+local function setting_now(row)
+  local path = row.change and row.change[1] and row.change[1][1]
+  if not path then return nil end
+  local held = route.get(own, path) ~= nil
+  return route.fill(held and CFG.text.setting_held or CFG.text.setting_now,
+    { value = tostring(route.get(CFG, path)), file = CFG.own_settings:match('([^\\]+)$') }), held
+end
+-- A label as it is drawn: what is chosen (a row, a tab, an action, who it is for) is marked in the
+-- text itself (marks in the settings), so colour is not the only sign of it.
+local function label(kind, text, on)
+  return on and route.fill(CFG.marks[kind], { label = text }) or text
+end
+-- The chosen row's colour and mark, its actions and what Enter does; the row is scrolled into view.
+local marked  -- the row that carries the mark now
 local function mark()
   if not ui then return end
   for i, r in ipairs(ui.rows) do
-    if found[i] then ucall(r.frame, G.set_brush_color, i == chosen and C.chosen or C.row) end
+    if found[i] then
+      ucall(r.frame, G.set_brush_color, i == chosen and C.chosen or C.row)
+      if i == chosen or i == marked then
+        set_text(r.name, label('row', found[i].name, i == chosen))
+        set_color(r.detail, i == chosen and C.text or C.dim)
+      end
+    end
   end
+  marked = chosen
   -- The widget, no animation, just into view (EDescendantScrollDestination 0), no padding.
   if ui.rows[chosen] then ucall(ui.scroll, G.scroll_into_view, ui.rows[chosen].frame, false, 0, 0.0) end
   local e = chosen_entry()
@@ -614,8 +693,8 @@ local function mark()
   local acts = e and e.actions or {}
   for i, t in ipairs(ui.acts) do
     local a = #acts > 1 and acts[i]
-    set_text(t, a and a.label or '')
-    set_color(t, i == action and C.amber or C.muted)
+    set_text(t, a and label('action', a.label, i == action) or '')
+    set_color(t, i == action and C.text or C.muted)
     ucall(ui.act_areas[i], G.set_brush_color, a and i == action and C.chosen or C.row)
   end
   local has_targets = catalog.for_anyone(e) and #targets > 1
@@ -625,8 +704,8 @@ local function mark()
     local slot = target_slots[i]
     ucall(ui.target_areas[i], G.set_visibility, slot and G.clickable or G.collapsed)
     if slot then
-      set_text(t, slot.label)
-      set_color(t, slot.index == target and C.amber or C.muted)
+      set_text(t, label('target', slot.label, slot.index == target))
+      set_color(t, slot.index == target and C.text or C.muted)
       ucall(ui.target_areas[i], G.set_brush_color, slot.index == target and C.chosen or C.row)
     end
   end
@@ -634,6 +713,8 @@ local function mark()
   local said = ''
   if p and p.nobody then
     said = p.nobody
+  elseif p and p.set then
+    said = setting_now(p.set) or ''
   elseif p and p.missing then
     said = route.fill(CFG.text.needs, { arg = p.missing })
   elseif p then
@@ -648,15 +729,20 @@ end
 -- The rows themselves: written once per search.
 local function draw()
   if not ui then return end
-  for i, t in ipairs(ui.tabs) do set_color(t, i == tab and C.amber or C.muted) end
+  for i, t in ipairs(ui.tabs) do
+    set_text(t, label('tab', CFG.tabs[i].label, i == tab))
+    set_color(t, i == tab and C.amber or C.muted)
+  end
   for i, r in ipairs(ui.rows) do
     local e = found[i]
     ucall(r.frame, G.set_visibility, e and G.clickable or G.collapsed)
     if e then
       set_text(r.name, e.name)
       set_text(r.detail, e.detail)
+      set_color(r.detail, C.dim)
     end
   end
+  marked = nil
   ucall(ui.scroll, G.scroll_to_start)
   mark()
 end
@@ -693,6 +779,72 @@ local function focus_box()
   ucall(ui.box, G.keyboard_focus)
   -- CommonUI gives the panel's own focus target the keyboard when it activates, after this runs.
   ExecuteInGameThreadWithDelay(150, function() if shown and ui then ucall(ui.box, G.keyboard_focus) end end)
+end
+
+-- The settings in use laid on what is already made: sizes, colours, paddings, place and list height.
+local function restyle()
+  if not ui then return end
+  C = route.colours(CFG)
+  for _, t in ipairs(styled.texts) do
+    if font then ucall(t[1], G.set_font, sized(t[2])) end
+    set_color(t[1], C[t[3]])
+  end
+  for _, b in ipairs(styled.brushes) do ucall(b[1], G.set_brush_color, C[b[2]]) end
+  for _, p in ipairs(styled.pads) do ucall(p[1], p[2], scaled(p[3])) end
+  if font then ucall(ui.box, G.textbox_font, sized('field')) end
+  pcall(function() ui.box[G.textbox_style][G.style_color] = { SpecifiedColor = C.text, ColorUseRule = 0 } end)
+  place()
+  if shown then draw() end
+end
+-- Reads the player's files again: the settings (laid on a fresh copy of the shipped ones), the
+-- player's own rows. What the game was asked for at the first opening is kept. The keys, and what the
+-- palette was built with (fixed in the settings), stay as they were until the game restarts; true
+-- comes back when the files now ask for another of those.
+local function read_again()
+  problems = {}
+  local fresh = dofile(DIR .. 'config.lua')
+  lay_on(fresh)
+  local waits = false
+  for _, name in ipairs(CFG.fixed) do
+    waits = waits or not route.same(fresh[name], CFG[name])
+    fresh[name] = CFG[name]
+  end
+  for k in pairs(CFG) do if fresh[k] == nil then CFG[k] = nil end end
+  for k, v in pairs(fresh) do CFG[k] = v end
+  if parts then gather(own_rows()) end
+  restyle()
+  return waits
+end
+-- A Settings row: a change to settings the palette keeps (written to its own file and laid on at
+-- once), or one of the things only the palette can do. Returns what the receipt says, whether that is
+-- a failure, and whether the rows have to be found again.
+local function apply_setting(row)
+  if row.act == 'read_again' then
+    local waits = read_again()
+    return #problems > 0 and CFG.text.problems or waits and CFG.text.read_waits or CFG.text.read_again,
+      #problems > 0, true
+  elseif row.act == 'clear_recent' then
+    recent = {}
+    keep_recent()
+    return CFG.text.cleared, false, true
+  elseif row.act == 'shipped' then
+    os.remove(HOME .. CFG.own_prefs)
+    read_again()
+    return CFG.text.shipped, false, true
+  end
+  local now, held = setting_now(row)
+  if held then return now, true end
+  local changes = route.changes(CFG, row.change, CFG.limits)
+  if not changes then return CFG.text.setting_edge, true end
+  for _, c in ipairs(changes) do
+    route.set(prefs, c[1], c[2])
+    route.set(CFG, c[1], c[2])
+  end
+  restyle()
+  if not write_whole(HOME .. CFG.own_prefs, route.prefs_text(prefs, CFG.text.prefs_note)) then
+    return route.fill(CFG.text.not_kept, { file = CFG.own_prefs:match('([^\\]+)$') }), true
+  end
+  return route.fill(CFG.text.setting_set, { name = row.name, value = tostring(route.get(CFG, changes[1][1])) })
 end
 
 -- What the player looks at, shown when the palette opens.
@@ -758,6 +910,17 @@ local function run(clicked)
     set_color(ui.receipt, C.failed)
     return
   end
+  if p.set then
+    local said, failed, again = apply_setting(p.set)
+    set_text(ui.receipt, said)
+    set_color(ui.receipt, failed and C.failed or C.accent)
+    local wrong = {}
+    for i = 1, math.min(#problems, CFG.answer_lines) do wrong[i] = problems[i] end
+    set_text(ui.answer, table.concat(wrong, '\n'))
+    ucall(ui.answer_area, G.set_visibility, #wrong > 0 and G.shown or G.collapsed)
+    if again then query = nil end  -- found again on the next read: the files may hold other rows
+    return
+  end
   if p.missing then
     set_text(ui.receipt, route.fill(CFG.text.missing, { arg = p.missing }))
     set_color(ui.receipt, C.muted)
@@ -783,7 +946,7 @@ local function edit()
   if not shown or not ui then return end
   read_box()
   local p = found[chosen] and pending(true)
-  if p and not p.nobody then set_box(p.draft or p.keep) end
+  if p and not p.nobody and not p.set then set_box(p.draft or p.keep) end
   focus_box()
 end
 -- The key hints on screen: the core ones, and after F1 the rest. One whose keys do nothing now (its

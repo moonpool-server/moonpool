@@ -77,6 +77,8 @@ check(hint.Action == 'Ctrl+Left Right' and hint.For == 'Ctrl+Up Down' and hint.P
   'keys that step are named from the step back to the step on')
 check(hint.Tabs == 'Alt 1-5', 'the tabs hint counts the tabs on screen')
 check(route.hint('{run_key}', { run_key = 'F5' }) == 'F5', "a key a player set is the one the hint names")
+check(route.hint('{run_key}', { run_key = 'RETURN', key_words = { RETURN = 'Entrée' } }) == 'Entrée',
+  "a key is written in the settings' own words")
 
 local sent = route.typed('RunMacro Superman', { runmacro = true }, 'mp', 'RunMacro')
 check(sent.line == 'RunMacro Superman' and sent.here == true, 'a typed macro runs on this PC')
@@ -185,8 +187,9 @@ check(debug.gethook() == nil, 'and nothing is left counting steps')
 t, err, fname = own_file("return 'F3'")
 check(t == nil and err == fname .. ': returns no table', 'a file that returns something else is not used')
 check(cfg.own_steps >= 100000, 'the shipped limit leaves room for a long list of rows')
-check(cfg.own_settings:find('Moonpool', 1, true) and cfg.own_commands:find('Moonpool', 1, true),
-  "a player's own settings and rows live beside the palette's history")
+for _, name in ipairs({ cfg.own_settings, cfg.own_commands, cfg.own_prefs, cfg.history.file, cfg.write_test }) do
+  check(name:match('^\\[%w%-%.]+$') ~= nil, name .. ' is a file name, kept in one folder with the others')
+end
 
 -- The game draws these files' text as UTF-8: a byte that isn't (a Latin-1 middle dot) shows as a broken glyph.
 for _, name in ipairs({ 'config.lua', 'catalog.lua', 'palette.lua', 'route.lua', 'main.lua' }) do
@@ -199,13 +202,20 @@ end
 -- main.lua as UE4SS loads it: with what it needs it binds its keys; without one of them it binds
 -- none and says which.
 do
-  local function load_mod(without, version)
+  -- home: whether the launcher's folder can be written to. The files a player may have are not there.
+  local function load_mod(without, version, home)
     local bound, said = 0, {}
     local files = setmetatable({ open = function(path, ...)
+      if path:find(cfg.write_test, 1, true) then
+        return home and path:find('C:\\Local' .. cfg.home, 1, true) and { close = function() end } or nil
+      end
+      if path:find('console-', 1, true) then return nil end
       if not path:find('version.txt', 1, true) then return io.open(path, ...) end
       return version and { read = function() return version end, close = function() end }
     end }, { __index = io })
-    local env = setmetatable({ io = files, print = function(s) said[#said + 1] = s end,
+    local system = setmetatable({ getenv = function() return 'C:\\Local' end, remove = function() end },
+      { __index = os })
+    local env = setmetatable({ io = files, os = system, print = function(s) said[#said + 1] = s end,
       RegisterKeyBind = function() bound = bound + 1 end, RegisterHook = function() end,
       Key = setmetatable({}, { __index = function(_, k) return k end }),
       ModifierKey = setmetatable({}, { __index = function(_, k) return k end }) }, { __index = _G })
@@ -220,6 +230,10 @@ do
   check(bound > 10 and said:find('F2 shows and closes', 1, true),
     'with a UE4SS that has what it needs, the keys are bound')
   check(not said:find('version', 1, true), 'a copy with no version file names no version')
+  check(said:find('your own files are read from ' .. DIR .. '..\n', 1, true),
+    "without the launcher's folder a player's files are kept in the mod's own")
+  check(select(2, load_mod(nil, nil, true)):find('your own files are read from C:\\Local\\Moonpool\n', 1, true),
+    "with the launcher's folder they are kept there")
   check(select(2, load_mod(nil, '1.2.3')):find('] version 1.2.3\n', 1, true), "a released copy's version is in the log")
   check(not select(2, load_mod(nil, '<b>1</b>')):find('version', 1, true), 'a version that is not one is not logged')
   for _, name in ipairs(cfg.ue4ss.needs) do
@@ -243,6 +257,111 @@ do
   check(rest == 'a@b.c gold' and name == nil, 'an @ inside a word is not a name')
   rest, name = route.who('gold @', 'mp')
   check(rest == 'gold' and name == '', 'an @ alone names no one yet')
+end
+
+do
+  local limits = { scale = { 0.75, 2 }, theme = { 'default', 'contrast', 'light' },
+    ['layout.left'] = { 0, 0.45 }, ['layout.right'] = { 0.55, 1 } }
+  local function fresh() return { scale = 1, theme = 'default', layout = { left = 0.33, right = 0.67, top = 0.16 } } end
+  local said_no = {}
+  local got = route.merge(fresh(), { scale = 5, theme = 'pink', layout = { left = 0.4, right = 0.2 } }, said_no, limits)
+  check(got.scale == 1 and got.theme == 'default' and got.layout.left == 0.4 and got.layout.right == 0.67,
+    'a setting outside its limits is left as shipped; the ones inside are taken')
+  local why = table.concat(said_no, '|')
+  check(#said_no == 3 and why:find('scale is 5; it goes from 0.75 to 2', 1, true)
+    and why:find('theme is pink; it is one of default, contrast, light', 1, true)
+    and why:find('layout.right is 0.2', 1, true), 'and each is named with what it may be')
+  check(route.get(got, 'layout.left') == 0.4 and route.get(got, 'layout.none.deeper') == nil
+    and route.get(got, 'scale.x') == nil, 'a setting is read by its path')
+  local prefs = {}
+  route.set(prefs, 'layout.left', 0.3)
+  route.set(prefs, 'scale', 1.25)
+  check(prefs.layout.left == 0.3 and prefs.scale == 1.25, 'and written by it, the tables on the way made')
+
+  local c = route.changes(fresh(), { { 'scale', 0.25 } }, limits)
+  check(#c == 1 and c[1][1] == 'scale' and c[1][2] == 1.25, 'a row moves a number by its step')
+  check(route.changes({ scale = 2 }, { { 'scale', 0.25 } }, limits) == nil, 'and does nothing at the limit')
+  check(route.changes({ scale = 0.1 + 0.2 }, { { 'scale', 0.7 } }, limits)[1][2] == 1, 'the sum is rounded')
+  c = route.changes(fresh(), { { 'theme' } }, limits)
+  check(c[1][2] == 'contrast', 'a row with no step takes the next word')
+  check(route.changes({ theme = 'light' }, { { 'theme' } }, limits)[1][2] == 'default', 'the first after the last')
+  check(route.changes({ theme = 'gone' }, { { 'theme' } }, limits)[1][2] == 'default',
+    'and the first for a word it lacks')
+  c = route.changes(fresh(), { { 'layout.left', -0.02 }, { 'layout.right', -0.02 } }, limits)
+  check(#c == 2 and c[1][2] == 0.31 and c[2][2] == 0.65, 'two settings move together')
+  check(route.changes({ layout = { left = 0.01, right = 0.6 } },
+    { { 'layout.left', -0.02 }, { 'layout.right', -0.02 } }, limits) == nil,
+    'when one of them would leave its limits neither moves')
+
+  local file = route.prefs_text({ scale = 1.25, theme = 'light', layout = { left = 0.31, right = 0.65 },
+    skipped = true, [1] = 'no' }, 'written by the palette')
+  check(file == '-- written by the palette\nreturn {\n  layout = {\n    left = 0.31,\n    right = 0.65,\n  },\n'
+    .. '  scale = 1.25,\n  theme = "light",\n}\n', 'the prefs file is plain Lua, keys in order')
+  local back = load(file, '=prefs', 't', {})()
+  check(back.scale == 1.25 and back.theme == 'light' and back.layout.right == 0.65, 'and reads back as it was written')
+  check(route.prefs_text(nil, 'x') == '-- x\nreturn {\n}\n', 'no prefs: an empty table')
+end
+
+-- The themes: every colour a theme names is one of the shipped colours, and its text can be read.
+-- Colours here are linear, as the game takes them, so a colour's luminance is the weighted sum itself.
+do
+  local function luminance(c) return 0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B end
+  local function contrast(a, b)
+    local x, y = luminance(a) + 0.05, luminance(b) + 0.05
+    return math.max(x, y) / math.min(x, y)
+  end
+  -- { text, what it is drawn on }: the row's name and its detail on the panel and on the chosen row,
+  -- the search line, a tab, an action, a key's cap, a failure.
+  local pairs_drawn = { { 'text', 'surface' }, { 'text', 'chosen' }, { 'text', 'field' }, { 'muted', 'surface' },
+    { 'dim', 'surface' }, { 'accent', 'surface' }, { 'amber', 'surface' }, { 'accent', 'key' },
+    { 'failed', 'surface' } }
+  for _, theme in ipairs(cfg.limits.theme) do
+    local c = route.colours({ colors = cfg.colors, themes = cfg.themes, theme = theme, opacity = 1 })
+    for name in pairs(cfg.themes[theme] or {}) do
+      check(cfg.colors[name] ~= nil, 'the theme ' .. theme .. ' names a colour the palette has: ' .. name)
+    end
+    check(theme == 'default' or cfg.themes[theme] ~= nil, 'the theme ' .. theme .. ' has colours')
+    local least = theme == 'contrast' and 7 or 4.5
+    for _, pair in ipairs(pairs_drawn) do
+      local ratio = contrast(c[pair[1]], c[pair[2]])
+      check(ratio >= least, string.format('%s: %s on %s has contrast %.1f, at least %s', theme, pair[1], pair[2],
+        ratio, least))
+    end
+  end
+  local see_through = route.colours({ colors = cfg.colors, themes = cfg.themes, theme = 'default', opacity = 0.5 })
+  check(see_through.surface.A == 0.5 and cfg.colors.surface.A == 1 and see_through.field.A == 1,
+    "opacity thins the panel's background only, and leaves the shipped colour as it was")
+  for kind, mark in pairs(cfg.marks) do
+    check(route.fill(mark, { label = 'X' }) ~= 'X' and route.fill(mark, { label = 'X' }):find('X', 1, true),
+      'what is chosen is marked in its text: ' .. kind)
+  end
+end
+
+-- The Settings rows: each moves settings that exist and have limits, or does something the palette knows.
+do
+  local acts = { read_again = true, clear_recent = true, shipped = true }
+  for _, row in ipairs(cfg.settings) do
+    check((row.change ~= nil) ~= (row.act ~= nil), 'the row ' .. row.name .. ' changes a setting or does one thing')
+    check(row.act == nil or acts[row.act], 'the row ' .. row.name .. ' does something the palette knows')
+    for _, c in ipairs(row.change or {}) do
+      check(route.get(cfg, c[1]) ~= nil and cfg.limits[c[1]] ~= nil,
+        'the row ' .. row.name .. ' moves a setting with limits: ' .. c[1])
+    end
+    check(row.change == nil or route.changes(cfg, row.change, cfg.limits) ~= nil
+      or route.get(cfg, row.change[1][1]) == cfg.limits[row.change[1][1]][2],
+      'the row ' .. row.name .. ' can move from the shipped settings, unless they are at its limit')
+  end
+  for _, name in ipairs(cfg.fixed) do
+    check(cfg[name] ~= nil, 'a setting that waits for a restart is a setting: ' .. name)
+  end
+  for path, limit in pairs(cfg.limits) do
+    local v = route.get(cfg, path)
+    check(route.merge({ x = v }, { x = v }, {}, { x = limit }).x == v and #limit >= 2,
+      'the shipped ' .. path .. ' is inside its own limits')
+  end
+  check(route.same({ a = { 1, 2 }, b = 'x' }, { a = { 1, 2 }, b = 'x' })
+    and not route.same({ a = { 1 } }, { a = { 1, 2 } }) and not route.same({ a = 1 }, { a = 1, b = 2 })
+    and not route.same('F2', 'F3'), 'two settings are compared table by table')
 end
 
 if failures > 0 then os.exit(1) end
