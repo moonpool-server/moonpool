@@ -34,7 +34,7 @@ The first press in a session shows the panel's frame while it reads the game's i
 | Game | the game's console commands, each with its parameters. While you type a command's line the parameter you're on is marked: `Slomo  [ <NewTimeDilation: number> ]` |
 | Macros | the game's own macros |
 | Mine | rows you add yourself (below) |
-| Recent | lines you ran, with Undo where one is known |
+| Recent | the last 15 lines you ran (`history.keep`), each as it was sent, with Undo where one is known |
 | Pinned | the rows you pinned. They also show first on All while nothing is typed, marked `*` |
 | Settings | rows that change the panel itself (below); nothing on this tab is sent to the game |
 
