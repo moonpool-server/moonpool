@@ -159,7 +159,8 @@ return {
     'host_protocol', 'history.file', 'history.line_max', 'pins.file', 'pins.read_max', 'locked', 'limits' },
   -- Settings that are used once, when the game starts (the keys) or when the palette is built: a
   -- change to one in a player's file waits for the next start of the game.
-  fixed = { 'key', 'back_key', 'nav', 'run_key', 'edit_key', 'action_keys', 'target_keys', 'action_modifier',
+  fixed = { 'key', 'back_key', 'nav', 'run_key', 'edit_key', 'edit_modifier', 'walk_key', 'line_keys', 'caps',
+    'action_keys', 'target_keys', 'action_modifier',
     'page_keys', 'click_key', 'tab_number_keys', 'tab_number_modifier', 'keys_key', 'answers', 'tabs', 'hints',
     'max_rows', 'max_targets', 'amounts', 'max_actions', 'pins', 'history', 'game', 'ue4ss', 'home', 'write_test',
     'own_prefs', 'own_settings', 'fixed',
