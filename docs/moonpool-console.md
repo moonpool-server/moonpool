@@ -50,6 +50,8 @@ The first press in a session shows the panel's frame while it reads the game's i
 | F1 | all key hints |
 | Esc, F2 | close |
 
+A line that sets a tag (`ToggleGlobalTag`, `AddGlobalTag`, `RemoveGlobalTag`) says under the list whether the game has that tag on. That shows in single player and when you host. On someone else's server the tag is the server's and nothing is said.
+
 ## Changing it
 
 What is chosen is marked in its text as well as by colour: `> ` before the row, `[ ]` around the tab, the action and who it's for (`marks`).

@@ -54,6 +54,9 @@ function methods.CallFunction(self, fn, a)
   elseif path == G.set_font or path == G.textbox_font then rawset(self, 'font', a)
   elseif path == G.set_text_color then rawset(self, 'color', a.SpecifiedColor)
   elseif path == G.set_brush_color then rawset(self, 'brush', a)
+  elseif path == G.set_content_color then rawset(self, 'tint', a)
+  elseif path == G.set_wrap then rawset(self, 'wraps', a)
+  elseif path == G.has_authority then return rawget(self, 'runs_world') == true
   elseif path == G.set_visibility then rawset(self, 'visibility', a)
   elseif path == G.set_anchors then rawset(self, 'anchors', a)
   elseif path == G.set_max_height then rawset(self, 'max_height', a)
@@ -66,7 +69,10 @@ function methods.CallFunction(self, fn, a)
   return nil
 end
 
-local player = object({ fname = 'Player', Pawn = object({ fname = 'Body' }) })
+local tags_on = {}
+local player = object({ fname = 'Player', Pawn = object({ fname = 'Body' }), runs_world = true,
+  [G.cheat_manager] = object({ fname = 'Cheats',
+    [G.has_tag] = function(_, tag) return tags_on[tag.TagName] == true end }) })
 local function item(id, label, folder)
   return object({ fname = id, full = '/Game/Data/ItemType/' .. folder .. '/' .. id,
     [G.item_label] = object({ text = label }),
@@ -76,7 +82,9 @@ local items = { item('DA_Axe', 'Axe', 'Tools'), item('DA_Gold', 'Gold', 'Resourc
   item('DA_Coal', 'Coal', 'Resource') }
 local cheats = object({ fname = 'SN2' .. G.cheat_owner })
 local functions = { object({ fname = 'Slomo', outer = cheats,
-  props = { object({ fname = 'Rate', class = 'FloatProperty' }) } }), object({ fname = 'God', outer = cheats }) }
+  props = { object({ fname = 'Rate', class = 'FloatProperty' }) } }), object({ fname = 'God', outer = cheats }),
+  object({ fname = 'ToggleGlobalTag', outer = cheats,
+    props = { object({ fname = 'TagName', class = 'StrProperty' }) } }) }
 local paths = {}
 
 -- A folder of its own for the files the palette keeps, so a run leaves nothing behind in the mod's.
@@ -96,6 +104,7 @@ local env = setmetatable({
   print = function(s) said[#said + 1] = s end,
   os = setmetatable({ getenv = function() return home end }, { __index = os }),
   FText = function(s) return s end,
+  FName = function(s) return s end,
   StaticFindObject = function(path)
     paths[path] = paths[path] or object({ path = path, fname = path })
     return paths[path]
@@ -138,7 +147,7 @@ local function enter() palette.run(); settle() end
 
 palette.toggle()
 settle()
-check(log():find('3 items, 2 game commands', 1, true) ~= nil, 'the first opening reads the items and the commands')
+check(log():find('3 items, 3 game commands', 1, true) ~= nil, 'the first opening reads the items and the commands')
 check(not log():find('could not be shown', 1, true) and not log():find(' failed ', 1, true),
   'and nothing fails on the way: ' .. log():gsub('%s+', ' '):sub(-200))
 check(on_screen('[All]') ~= nil and on_screen('Items') ~= nil, 'the tab in use is marked in its text')
@@ -155,8 +164,35 @@ type_in('gpld')
 check(on_screen('> Gold') ~= nil and on_screen('no exact match; closest: 1') ~= nil,
   'a search one letter off shows the closest row and says it is not exact')
 
+check(on_screen('[All]') and rawget(widgets(G.wrap_box)[1], 'children') == nil and #widgets(G.wrap_box) == 2,
+  'the tabs sit in a box that wraps, as the key hints do')
+
 type_in('slomo ')
 check(on_screen('Slomo  [ <Rate: number> ]') ~= nil, "a command's parameter is marked while its line is typed")
+
+-- A line that sets a tag says whether the game has it on, where this PC runs the world.
+local function preview_starting(with)
+  for _, o in ipairs(widgets(G.text_block)) do
+    local text = rawget(o, 'text')
+    if type(text) == 'string' and text:sub(1, #with) == with then return text, o end
+  end
+  return nil
+end
+type_in('ToggleGlobalTag Cheat.Test')
+local line, shown_in = preview_starting('Enter sends: ToggleGlobalTag Cheat.Test')
+check(line == 'Enter sends: ToggleGlobalTag Cheat.Test' .. cfg.text.tag_off and rawget(shown_in, 'wraps') == true,
+  'a line that sets a tag says the tag is not on, on a line that wraps')
+tags_on['Cheat.Test'] = true
+type_in('ToggleGlobalTag Cheat.Test ')
+type_in('ToggleGlobalTag Cheat.Test')
+check(preview_starting('Enter sends: ToggleGlobalTag') == 'Enter sends: ToggleGlobalTag Cheat.Test' .. cfg.text.tag_on,
+  'and says it is on once the game says so')
+rawset(player, 'runs_world', false)
+type_in('ToggleGlobalTag Cheat.Test ')
+type_in('ToggleGlobalTag Cheat.Test')
+check(preview_starting('Enter sends: ToggleGlobalTag') == 'Enter sends: ToggleGlobalTag Cheat.Test',
+  "on someone else's server it says nothing about the tag")
+rawset(player, 'runs_world', true)
 
 -- Pin: the last action of a row; nothing is sent.
 type_in('axe')
@@ -192,6 +228,14 @@ for _, o in ipairs(widgets(G.border)) do
 end
 check(black == 1 and rawget(on_screen('> Next theme'), 'color').G == cfg.themes.contrast.text.G
   and cfg.colors.text.G ~= cfg.themes.contrast.text.G, 'Next theme recolours the panel and its text')
+local function typed_colour()
+  for _, o in ipairs(widgets(G.border)) do if rawget(o, 'tint') then return rawget(o, 'tint') end end
+end
+enter()
+check(typed_colour().R == cfg.themes.light.text.R and typed_colour().R ~= cfg.colors.text.R,
+  'and the typed text takes the theme colour too (the light theme has dark text)')
+enter()
+enter()
 
 write(cfg.own_settings, 'return { scale = 1.5 }')
 write(cfg.own_commands, "return { { name = 'Daylight', line = 'DayOnly 1' } }")

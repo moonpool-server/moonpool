@@ -326,6 +326,15 @@ function M.opposite(line, rules, word)
   return nil
 end
 
+-- The tag a line sets, when the line is one that sets a tag (patterns: Lua patterns that capture it).
+function M.tag_of(line, patterns)
+  for _, p in ipairs(patterns or {}) do
+    local tag = tostring(line or ''):match(p)
+    if tag then return tag end
+  end
+  return nil
+end
+
 -- How well an entry answers a query: nil when one of the words is missing from its name and detail.
 -- Lower is better: the name starting with the query, then a word of the name starting with it, then
 -- the words anywhere.

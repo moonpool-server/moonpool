@@ -481,10 +481,10 @@ local function build_ui(w)
     ucall(slot, G.set_z, 10)
   end
 
-  local tabs = make(tree, G.horizontal)
+  local tabs = make(tree, G.wrap_box)  -- the tabs go onto a second line when they do not fit on one
   local title = text_block(tree, 'title', 'accent')
   set_text(title, CFG.text.title)
-  add(tabs, title, margin(0, 0, 18, 0), true)
+  add(tabs, title, margin(0, 0, 18, 0), 'wrap')
   u.tabs = {}
   -- Tabs, actions and rows each sit in a border of their own: the border is what reports the mouse
   -- over it (IsHovered), so a click can find its target.
@@ -502,11 +502,11 @@ local function build_ui(w)
     local t = text_block(tree, 'small', 'muted')
     set_text(t, tab.label)
     u.tab_areas[i] = hit_area(t, margin(4, 2))
-    add(tabs, u.tab_areas[i], margin(0, 1, 6, 0), true)
+    add(tabs, u.tab_areas[i], margin(0, 1, 6, 0), 'wrap')
     u.tabs[i] = t
   end
   u.count = text_block(tree, 'small', 'muted')
-  add(tabs, u.count, margin(0, 3, 0, 0), true)
+  add(tabs, u.count, margin(0, 3, 0, 0), 'wrap')
   add(col, tabs, margin(0, 0, 0, 10))
 
   local field = make(tree, G.border)
@@ -516,7 +516,11 @@ local function build_ui(w)
   pad(field, G.set_border_padding, margin(10, 6))
   ucall(field, G.set_content, u.box)
   if font then ucall(u.box, G.textbox_font, sized('field')) end
-  pcall(function() u.box[G.textbox_style][G.style_color] = { SpecifiedColor = C.text, ColorUseRule = 0 } end)
+  -- The typed text is white in its style, set before the game draws it, and takes its colour from the
+  -- border around it: a style changed later is not drawn, the border's content colour is.
+  pcall(function() u.box[G.textbox_style][G.style_color] = { SpecifiedColor = G.white, ColorUseRule = 0 } end)
+  u.field = field
+  ucall(field, G.set_content_color, C.text)
   add(col, field, margin(0, 0, 0, 8))
 
   -- The rows scroll in the engine's own scroll box (mouse wheel and scrollbar), at most
@@ -566,9 +570,11 @@ local function build_ui(w)
   end
   add(col, for_row, margin(0, 6, 0, 0))
   u.preview = text_block(tree, 'small', 'muted')
+  ucall(u.preview, G.set_wrap, true)  -- a long line goes onto a second one, not past the frame
   add(col, u.preview, margin(0, 4, 0, 0))
   -- What was sent, and the server's answer under it: wrapped, one line per line of the answer.
   u.receipt = text_block(tree, 'small', 'accent')
+  ucall(u.receipt, G.set_wrap, true)
   add(col, u.receipt, margin(0, 6, 0, 0))
   u.answer_area = make(tree, G.border)
   u.answer = text_block(tree, 'small', 'text')
@@ -700,6 +706,20 @@ local function label(kind, text, on)
   return on and route.fill(CFG.marks[kind], { label = text }) or text
 end
 local function row_name(e) return label('pinned', e.name, pin_rank[e.key] ~= nil) end
+-- Whether the game has a tag on. Asked only where this PC runs the world (single player, or hosting),
+-- of the player's own cheat manager; nil when it is not asked or the game does not say.
+local function tag_on(tag)
+  local pc = known(G.controller)[1]
+  if not valid(pc) then return nil end
+  local asked, mine = ucall(pc, G.has_authority)
+  if not (asked and mine == true) then return nil end
+  local cheats
+  pcall(function() cheats = pc[G.cheat_manager] end)
+  if not valid(cheats) then return nil end
+  local got, on = pcall(function() return cheats[G.has_tag](cheats, { TagName = FName(tag) }) end)
+  if got and type(on) == 'boolean' then return on end
+  return nil
+end
 -- The chosen row's colour and mark, its actions and what Enter does; the row is scrolled into view.
 local marked  -- the row that carries the mark now
 local function mark()
@@ -752,6 +772,9 @@ local function mark()
     said = route.fill(CFG.text.needs, { arg = p.missing })
   elseif p then
     said = route.fill(CFG.text.preview, { line = p.line })
+    local tag = catalog.tag_of(p.line, CFG.tag_lines)
+    local on = tag and tag_on(tag)
+    if on ~= nil and tag then said = said .. route.fill(on and CFG.text.tag_on or CFG.text.tag_off, { tag = tag }) end
     if not p.typed and e.kind == 'item' and not count then
       local name = (query or ''):match('^%s*(.-)%s*$')
       said = said .. route.fill(CFG.text.count_hint, { example = (name ~= '' and name or e.name:lower()) .. ' 10' })
@@ -833,7 +856,7 @@ local function restyle()
   for _, b in ipairs(styled.brushes) do ucall(b[1], G.set_brush_color, C[b[2]]) end
   for _, p in ipairs(styled.pads) do ucall(p[1], p[2], scaled(p[3])) end
   if font then ucall(ui.box, G.textbox_font, sized('field')) end
-  pcall(function() ui.box[G.textbox_style][G.style_color] = { SpecifiedColor = C.text, ColorUseRule = 0 } end)
+  ucall(ui.field, G.set_content_color, C.text)
   place()
   if shown then draw() end
 end

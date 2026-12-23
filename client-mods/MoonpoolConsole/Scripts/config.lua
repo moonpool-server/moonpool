@@ -148,6 +148,10 @@ return {
     { name = 'SculptDebug', detail = 'habitat builder, god, free build, unlimited power' },
   },
   run_macro = 'RunMacro {id}',
+  -- Lines that set a tag (the tag captured). Where this PC runs the world (single player, or hosting),
+  -- the preview of such a line says whether the game has the tag on; on someone else's server it says
+  -- nothing, since the tag is the server's.
+  tag_lines = { '^ToggleGlobalTag (%S+)$', '^AddGlobalTag (%S+)$', '^RemoveGlobalTag (%S+)$' },
   -- What undoes a line: { Lua pattern over the line sent, the line that undoes it } with %1.. for the
   -- pattern's captures and {word} for the server's word. A row run before offers Undo when one applies.
   -- Toggles undo by running again; an item given cannot be taken back, so it offers none.
@@ -215,6 +219,8 @@ return {
   text = {
     title = 'MOONPOOL',
     preview = 'Enter sends: {line}',
+    tag_on = '    · on now',
+    tag_off = '    · not on now',
     count_hint = '    · for more, type {example}',
     for_label = 'For:',
     me = 'Me',
@@ -370,6 +376,11 @@ return {
     textbox_font = '/Script/UMG.EditableText:SetFont',
     textbox_style = 'WidgetStyle',
     style_color = 'ColorAndOpacity',
+    white = { R = 1, G = 1, B = 1, A = 1 },
+    set_content_color = '/Script/UMG.Border:SetContentColorAndOpacity',
+    has_authority = '/Script/Engine.Actor:HasAuthority',
+    cheat_manager = 'CheatManager',
+    has_tag = 'HasGlobalTag',
     label_font = 'Font',
     set_visibility = '/Script/UMG.Widget:SetVisibility',
     has_focus = '/Script/UMG.Widget:HasKeyboardFocus',
