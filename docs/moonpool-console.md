@@ -126,4 +126,6 @@ What runs where:
 
 Without a Moonpool server the Server tab and the Who for line stay hidden.
 
-Not tried with other players yet: picking a player by `@name` or on the Who for line, and the name rule above, are covered by the mod's specs only. The rest of this page was run in the game in single player.
+The server's own hosting account is never on the Who for line: the game doesn't count it as a player.
+
+Not tried in a game yet: more than two players at once, and the rule for names that share a first word. Those are covered by the mod's specs only.
