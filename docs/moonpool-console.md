@@ -28,11 +28,12 @@ The first press in a session shows the panel's frame while it reads the game's i
 
 | Tab | From the game |
 |---|---|
-| Items | every item the game's own Item, Spawn or Equip list holds, with Give, Spawn and Equip where that list holds it, sent with those lists' own commands |
+| Items | every item the game's own Item, Spawn or Equip list holds, with Give, Spawn and Equip where that list holds it, sent with those lists' own commands. With nothing typed the item categories show first; Enter on one shows its items |
 | Game | the game's console commands, each with its parameters. While you type a command's line the parameter you're on is marked: `Slomo  [ <NewTimeDilation: number> ]` |
 | Macros | the game's own macros |
 | Mine | rows you add yourself (below) |
 | Recent | lines you ran, with Undo where one is known |
+| Pinned | the rows you pinned. They also show first on All while nothing is typed, marked `*` |
 | Settings | rows that change the panel itself (below); nothing on this tab is sent to the game |
 
 | Key | Does |
@@ -43,9 +44,9 @@ The first press in a session shows the panel's frame while it reads the game's i
 | A double click on a row or an action | sends it, as Enter does |
 | Enter | does what the line under the list says: sends the chosen action, or the line as typed |
 | Tab | puts the exact line in the search field to change first |
-| Ctrl+Left, Ctrl+Right | Give, Spawn or Equip |
+| Ctrl+Left, Ctrl+Right | the row's actions: Give, Spawn or Equip for an item, and Pin (Unpin on a pinned row) on every row. Enter on Pin sends nothing |
 | Ctrl+Up, Ctrl+Down | who an item is for: you, another player, everyone (needs a Moonpool server, below) |
-| Alt+1 to Alt+8 | the tabs on screen, counted from the left |
+| Alt+1 to Alt+9 | the tabs on screen, counted from the left |
 | F1 | all key hints |
 | Esc, F2 | close |
 
@@ -66,7 +67,10 @@ Enter on a row changes it at once and keeps it for the next start.
 | More see-through, Less see-through | the panel's background (`opacity`) | 0.5 to 1 |
 | Read my files again | reads the two files below without a restart | keys and tabs still wait for a restart |
 | Clear recent lines | empties the Recent tab | |
+| Clear pins | empties the Pinned tab | |
 | Shipped settings | undoes what these rows set | your own settings file is left alone |
+
+To pin a line you typed, run it, then pin its row on Recent. Up to 30 rows can be pinned (`pins.keep`); they're kept in `console-pins.txt`.
 
 The rows keep their values in `console-prefs.lua`. A setting your own settings file names wins over the row, and the row says so.
 

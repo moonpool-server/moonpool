@@ -104,6 +104,18 @@ local function remember(ran)
   recent = route.remember(recent, ran, CFG.history.keep)
   keep_recent()
 end
+-- The pinned rows' keys in the order they were pinned, and each one's place in that order.
+local pins, pin_rank = {}, {}
+local pins_file = HOME .. CFG.pins.file
+local function rank_pins()
+  pin_rank = {}
+  for i, key in ipairs(pins) do pin_rank[key] = i end
+end
+do
+  local f = io.open(pins_file, 'r')
+  if f then pins = route.pins(f:read('a')); f:close() end
+  rank_pins()
+end
 
 local host = values(DIR .. CFG.host_commands)
 if host and host.protocol ~= CFG.host_protocol then
@@ -163,6 +175,7 @@ local entries  -- every row but the recent ones, built at the first opening (gat
 local by_command = {}  -- lower case name -> the row of a game or server command (the server's first)
 local function own_rows() return catalog.own(values(HOME .. CFG.own_commands)) end
 local parts  -- the rows by where they come from, so own rows and settings rows can be read again
+local categories = {}  -- the items' categories as rows (catalog.categories)
 -- Objects of a class the game keeps (its one list view model, its one list widget, the player's
 -- controller), found once: each FindAllOf walks every object in the game, about 30 ms. Found again
 -- when one of them is gone, or when fresh is asked for.
@@ -248,12 +261,18 @@ local function macros_from(list)
   return out, catalog.list_line(list.command)
 end
 local shell_widget, shell_ui, show_reading  -- below, with the palette's layout
--- Every row but the recent ones: the game's and the server's (parts), the player's own, the Settings rows.
+local show_tabs, show_hints                 -- below, with the keys
+-- Every row but the recent ones: the game's and the server's (parts), the player's own (mine; as
+-- they were when it is left out), the Settings rows, the pinned lines. Each can be pinned.
+local mine_rows = {}
 local function gather(mine)
+  mine_rows = mine or mine_rows
   entries = {}
-  for _, list in ipairs({ parts[1], parts[2], parts[3], parts[4], mine, catalog.settings(CFG.settings) }) do
+  for _, list in ipairs({ parts[1], parts[2], parts[3], parts[4], mine_rows, catalog.settings(CFG.settings),
+    catalog.pinned_lines(pins, CFG.text.pinned_detail) }) do
     for _, e in ipairs(list) do entries[#entries + 1] = e end
   end
+  catalog.with_pin(entries)
 end
 -- Makes the palette and reads every row at the first opening, one piece per frame (catalog.stage), so
 -- the game never stops for the whole of it at once. The palette's frame shows as soon as it is made,
@@ -320,6 +339,7 @@ local function prepare(pc, done)
       local mine = own_rows()
       local macros = catalog.macros(macro_list or CFG.macros, macro_line or CFG.run_macro)
       parts, by_command = { items, server, game, macros }, {}
+      categories = catalog.categories(items, CFG.text.category_detail)
       gather(mine)
       for _, list in ipairs({ server, game }) do
         for _, e in ipairs(list) do by_command[e.name:lower()] = by_command[e.name:lower()] or e end
@@ -332,18 +352,25 @@ local function prepare(pc, done)
     done()
   end)
 end
--- The lines run before, as rows first in line (newest first) while nothing is typed; each offers Undo when a rule in
+-- The pinned rows and then the lines run before, as rows first in line (newest first) while nothing is
+-- typed; a line run before offers Undo when a rule in
 -- config.lua knows the line that undoes it.
-local function with_recent()
+local function with_recent(recent_tab)
   local all, first = {}, {}
+  for i, key in ipairs(pins) do first[key] = i end
   for i, line in ipairs(recent) do
-    local acts = { { label = CFG.words.run, line = line } }
-    local undo = catalog.opposite(line, CFG.opposites, WORD)
-    if undo then acts[2] = { label = CFG.words.undo, line = undo } end
-    all[#all + 1] = { key = 'recent:' .. i, name = line, kind = 'recent', detail = CFG.text.recent_detail,
-      actions = acts, args = {} }
-    first[all[#all].key] = i
+    local key = catalog.line_key(line)
+    -- A line that is pinned has its pinned row; the row for running it again shows on Recent only.
+    if recent_tab or not pin_rank[key] then
+      local acts = { { label = CFG.words.run, line = line } }
+      local undo = catalog.opposite(line, CFG.opposites, WORD)
+      if undo then acts[2] = { label = CFG.words.undo, line = undo } end
+      all[#all + 1] = { key = key, name = line, kind = 'recent', detail = CFG.text.recent_detail,
+        actions = acts, args = {} }
+      first[key] = first[key] or #pins + i
+    end
   end
+  catalog.with_pin(all)
   for _, e in ipairs(entries or {}) do all[#all + 1] = e end
   return all, first
 end
@@ -520,7 +547,7 @@ local function build_ui(w)
   -- The chosen row's actions, one label each so a click can pick one.
   local acts = make(tree, G.horizontal)
   u.acts, u.act_areas = {}, {}
-  for i = 1, 4 do
+  for i = 1, CFG.max_actions do
     u.acts[i] = text_block(tree, 'row', 'muted')
     u.act_areas[i] = hit_area(u.acts[i], margin(6, 2))
     add(acts, u.act_areas[i], margin(0, 0, 10, 0), true)
@@ -672,6 +699,7 @@ end
 local function label(kind, text, on)
   return on and route.fill(CFG.marks[kind], { label = text }) or text
 end
+local function row_name(e) return label('pinned', e.name, pin_rank[e.key] ~= nil) end
 -- The chosen row's colour and mark, its actions and what Enter does; the row is scrolled into view.
 local marked  -- the row that carries the mark now
 local function mark()
@@ -680,7 +708,7 @@ local function mark()
     if found[i] then
       ucall(r.frame, G.set_brush_color, i == chosen and C.chosen or C.row)
       if i == chosen or i == marked then
-        set_text(r.name, label('row', found[i].name, i == chosen))
+        set_text(r.name, label('row', row_name(found[i]), i == chosen))
         set_color(r.detail, i == chosen and C.text or C.dim)
       end
     end
@@ -693,7 +721,8 @@ local function mark()
   local acts = e and e.actions or {}
   for i, t in ipairs(ui.acts) do
     local a = #acts > 1 and acts[i]
-    set_text(t, a and label('action', a.label, i == action) or '')
+    local name = a and (a.pin and pin_rank[e.key] and CFG.words.unpin or a.label)
+    set_text(t, a and label('action', name, i == action) or '')
     set_color(t, i == action and C.text or C.muted)
     ucall(ui.act_areas[i], G.set_brush_color, a and i == action and C.chosen or C.row)
   end
@@ -715,6 +744,10 @@ local function mark()
     said = p.nobody
   elseif p and p.set then
     said = setting_now(p.set) or ''
+  elseif p and p.pin then
+    said = pin_rank[p.pin.key] and CFG.text.unpin_preview or CFG.text.pin_preview
+  elseif p and p.fill then
+    said = CFG.text.fill_preview
   elseif p and p.missing then
     said = route.fill(CFG.text.needs, { arg = p.missing })
   elseif p then
@@ -737,7 +770,7 @@ local function draw()
     local e = found[i]
     ucall(r.frame, G.set_visibility, e and G.clickable or G.collapsed)
     if e then
-      set_text(r.name, e.name)
+      set_text(r.name, row_name(e))
       set_text(r.detail, e.detail)
       set_color(r.detail, C.dim)
     end
@@ -757,9 +790,17 @@ local function search(text)
     else nobody = route.fill(several > 0 and CFG.text.several_named or CFG.text.nobody_named, { name = name }) end
   end
   local wanted, count = route.count(rest)
-  local rows, recent_first = with_recent()
-  rows = catalog.searchable(rows, CFG.tabs[tab].kind, wanted)
-  local list, all, nearly = catalog.search(rows, wanted, CFG.max_rows, CFG.tabs[tab].kind, recent_first)
+  local def = CFG.tabs[tab]
+  local rows, recent_first = with_recent(def.kind == 'recent')
+  rows = catalog.searchable(rows, def.kind, wanted)
+  if def.pinned then rows = catalog.only(rows, pin_rank) end
+  local list, all, nearly = catalog.search(rows, wanted, CFG.max_rows, def.kind, recent_first)
+  -- The Items tab with nothing typed: the categories first, to pick one.
+  if def.kind == 'item' and wanted:match('^%s*$') then
+    for i, c in ipairs(categories) do table.insert(list, i, c) end
+    all = all + #categories
+    for i = #list, CFG.max_rows + 1, -1 do list[i] = nil end
+  end
   found, chosen, action = list, 1, 1
   local found_text = nearly and CFG.text.found_near or all > #found and CFG.text.found_more
     or all == 1 and CFG.text.found_one or CFG.text.found
@@ -827,6 +868,13 @@ local function apply_setting(row)
     recent = {}
     keep_recent()
     return CFG.text.cleared, false, true
+  elseif row.act == 'clear_pins' then
+    pins = {}
+    rank_pins()
+    write_whole(pins_file, '')
+    gather()
+    show_tabs()
+    return CFG.text.pins_cleared, false, true
   elseif row.act == 'shipped' then
     os.remove(HOME .. CFG.own_prefs)
     read_again()
@@ -910,6 +958,28 @@ local function run(clicked)
     set_color(ui.receipt, C.failed)
     return
   end
+  if p.fill then
+    set_box(p.fill)
+    return focus_box()
+  end
+  if p.pin then
+    local now, on = route.pin(pins, p.pin.key, CFG.pins.keep)
+    if on == nil then
+      set_text(ui.receipt, route.fill(CFG.text.pins_full, { max = CFG.pins.keep }))
+      set_color(ui.receipt, C.failed)
+      return
+    end
+    pins = now
+    rank_pins()
+    local wrote = write_whole(pins_file, route.pins_text(pins))
+    gather()
+    show_tabs()
+    set_text(ui.receipt, route.fill(not wrote and CFG.text.not_kept or on and CFG.text.pinned or CFG.text.unpinned,
+      { name = p.pin.name, file = CFG.pins.file:match('([^\\]+)$') }))
+    set_color(ui.receipt, wrote and C.accent or C.failed)
+    query = nil  -- found again on the next read: a pinned row moves to the front
+    return
+  end
   if p.set then
     local said, failed, again = apply_setting(p.set)
     set_text(ui.receipt, said)
@@ -946,13 +1016,23 @@ local function edit()
   if not shown or not ui then return end
   read_box()
   local p = found[chosen] and pending(true)
-  if p and not p.nobody and not p.set then set_box(p.draft or p.keep) end
+  if p and (p.draft or p.keep) then set_box(p.draft or p.keep) end
   focus_box()
+end
+-- A tab with nothing in it is not shown: without a Moonpool server the Server tab has no commands,
+-- Mine is empty until a player adds rows, Pinned until one is pinned.
+function show_tabs()
+  empty_tab = catalog.empty_tabs(CFG.tabs, entries, #pins)
+  for i, area in ipairs(ui.tab_areas) do
+    ucall(area, G.set_visibility, empty_tab[i] and G.collapsed or G.clickable)
+  end
+  if empty_tab[tab] then tab = 1 end
+  show_hints()
 end
 -- The key hints on screen: the core ones, and after F1 the rest. One whose keys do nothing now (its
 -- needs: more than one player to pick from, more than one tab) is left out.
 local keys_shown = false
-local function show_hints()
+function show_hints()
   local tabs = 0
   for i = 1, #CFG.tabs do tabs = tabs + (empty_tab[i] and 0 or 1) end
   local have = { targets = #targets > 1, tabs = tabs > 1 }
@@ -1151,14 +1231,7 @@ function toggle()
   local w = make_shell(pc)
   if not w then return end
   if want then
-    -- A tab with nothing in it is not shown: without a Moonpool server the Server tab has no commands,
-    -- and Mine is empty until a player adds rows.
-    local have = {}
-    for _, e in ipairs(entries or {}) do have[e.kind] = true end
-    for i, def in ipairs(CFG.tabs) do
-      empty_tab[i] = def.kind ~= nil and def.kind ~= 'recent' and not have[def.kind]
-      if ui.tab_areas[i] then ucall(ui.tab_areas[i], G.set_visibility, empty_tab[i] and G.collapsed or G.clickable) end
-    end
+    show_tabs()
   end
   if not ucall(w, G.set_visibility, want and G.shown or G.hidden) then return end
   shown = want

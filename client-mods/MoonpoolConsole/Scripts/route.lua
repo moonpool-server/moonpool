@@ -55,6 +55,36 @@ function M.remember(recent, line, max)
   return out
 end
 
+-- The pinned rows, as their file holds them: one row's key to a line (item:DA_Gold_ItemType,
+-- game:God, line:slomo 1), in the order they were pinned. An empty line and a key held twice are
+-- skipped.
+function M.pins(text)
+  local out, seen = {}, {}
+  for key in (tostring(text or '') .. '\n'):gmatch('([^\r\n]*)\r?\n') do
+    key = key:match('^%s*(.-)%s*$')
+    if key ~= '' and not seen[key] then
+      seen[key] = true
+      out[#out + 1] = key
+    end
+  end
+  return out
+end
+function M.pins_text(pins)
+  return table.concat(pins or {}, '\n') .. (#(pins or {}) > 0 and '\n' or '')
+end
+-- Pins the row with that key, or takes its pin away when it has one. Returns the new list and
+-- whether the row is pinned now; a full list (max) takes no more and gives nil for the second.
+function M.pin(pins, key, max)
+  local out, had = {}, false
+  for _, k in ipairs(pins or {}) do
+    if k == key then had = true else out[#out + 1] = k end
+  end
+  if had or tostring(key):find('[\r\n]') then return out, false end
+  if #out >= max then return out, nil end
+  out[#out + 1] = key
+  return out, true
+end
+
 -- A message with its {names} filled in from values.
 function M.fill(template, values)
   return (tostring(template):gsub('{(%w+)}', function(k) return tostring((values or {})[k]) end))

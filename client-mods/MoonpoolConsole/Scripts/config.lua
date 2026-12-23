@@ -31,6 +31,8 @@ return {
   -- Page keys move the choice a page of rows (page_rows) at a time.
   page_keys = { PAGE_UP = -1, PAGE_DOWN = 1 },
   page_rows = 7,
+  -- A row's actions show under the list, at most this many (an item has Give, Spawn, Equip and Pin).
+  max_actions = 6,
   -- The mouse picks a tab, a row or an action with click_key; a second click on the same row or action
   -- within double_click_s seconds sends it, as Enter does.
   click_key = 'LEFT_MOUSE_BUTTON',
@@ -99,13 +101,14 @@ return {
   },
   -- What is chosen is marked in its text too, so colour is not the only sign of it: the row, the tab,
   -- the action, who it is for. {label} is the text as it is otherwise.
-  marks = { row = '> {label}', tab = '[{label}]', action = '[{label}]', target = '[{label}]' },
+  marks = { row = '> {label}', tab = '[{label}]', action = '[{label}]', target = '[{label}]',
+    pinned = '* {label}' },
   sizes = { title = 18, field = 22, row = 19, detail = 13, small = 14 },
   padding = 14,
-  -- The tabs, in order: a label and the kind of row it shows (nil: all).
+  -- The tabs, in order: a label and the kind of row it shows (nil: all; pinned: the pinned rows).
   tabs = { { label = 'All' }, { label = 'Items', kind = 'item' }, { label = 'Server', kind = 'server' },
     { label = 'Game', kind = 'command' }, { label = 'Macros', kind = 'macro' },
-    { label = 'Mine', kind = 'own' }, { label = 'Recent', kind = 'recent' },
+    { label = 'Mine', kind = 'own' }, { label = 'Recent', kind = 'recent' }, { label = 'Pinned', pinned = true },
     { label = 'Settings', kind = 'setting' } },
   -- The Settings rows. change: the settings a row moves, { path, step } each (a text with no step
   -- takes the next of its words in limits); what they set is kept in own_prefs and applies at once.
@@ -124,13 +127,15 @@ return {
     { name = 'Less see-through', detail = 'background', change = { { 'opacity', 0.1 } } },
     { name = 'Read my files again', detail = 'console-settings.lua and console-commands.lua', act = 'read_again' },
     { name = 'Clear recent lines', detail = 'the Recent tab', act = 'clear_recent' },
+    { name = 'Clear pins', detail = 'the Pinned tab', act = 'clear_pins' },
     { name = 'Shipped settings', detail = 'undoes what these rows set', act = 'shipped' },
   },
   -- Settings that are used once, when the game starts (the keys) or when the palette is built: a
   -- change to one in a player's file waits for the next start of the game.
   fixed = { 'key', 'back_key', 'nav', 'run_key', 'edit_key', 'action_keys', 'target_keys', 'action_modifier',
     'page_keys', 'click_key', 'tab_number_keys', 'tab_number_modifier', 'keys_key', 'answers', 'tabs', 'hints',
-    'max_rows', 'max_targets', 'game', 'ue4ss', 'home', 'write_test', 'own_prefs', 'own_settings', 'fixed',
+    'max_rows', 'max_targets', 'max_actions', 'pins', 'history', 'game', 'ue4ss', 'home', 'write_test',
+    'own_prefs', 'own_settings', 'fixed',
     'limits', 'trace', 'words', 'kinds' },
   -- The game's macros come from its own Macro list (game.lists.macro), run here by that list's own
   -- command, which sends their lines to the server one by one; the server checks each. This list is
@@ -201,7 +206,7 @@ return {
   -- kind in the game (kinds; another kind shows by its own name), for keys in the hints (key_words;
   -- another key shows by its UE4SS name), and the rest (text). The game's own names, an item's or a
   -- command's, are the game's.
-  words = { run = 'Run', undo = 'Undo', change = 'Change' },
+  words = { run = 'Run', undo = 'Undo', change = 'Change', pin = 'Pin', unpin = 'Unpin', show = 'Show' },
   kinds = { StrProperty = 'text', NameProperty = 'name', TextProperty = 'text', IntProperty = 'number',
     FloatProperty = 'number', DoubleProperty = 'number', BoolProperty = '0 or 1' },
   key_words = { RETURN = 'Enter', ESCAPE = 'Esc', TAB = 'Tab', CONTROL = 'Ctrl', ALT = 'Alt', SHIFT = 'Shift',
@@ -229,6 +234,15 @@ return {
     needs = 'Needs {arg}: Enter puts the line in the search to finish',
     missing = '{arg} is needed: type it and press Enter',
     reading = "Reading the game's items and commands…",
+    pin_preview = 'Enter pins this row: it shows first, and on the Pinned tab',
+    unpin_preview = 'Enter takes the pin off this row',
+    pinned = 'Pinned: {name}',
+    unpinned = 'Unpinned: {name}',
+    pins_full = '{max} rows are pinned already: unpin one first',
+    pins_cleared = 'Pins cleared',
+    pinned_detail = 'pinned line',
+    fill_preview = "Enter shows this category's items",
+    category_detail = 'category · items: {count}',
     setting_now = 'Enter changes it. Now: {value}',
     setting_held = 'Now: {value}, set in {file}: change it there',
     setting_set = '{name}: now {value}',
@@ -251,6 +265,8 @@ return {
   write_test = '\\console-write-test.tmp',
   -- The lines run from the palette, newest first (at most keep).
   history = { file = '\\console-recent.txt', keep = 50 },
+  -- The pinned rows, by their keys, in the order they were pinned (at most keep).
+  pins = { file = '\\console-pins.txt', keep = 30 },
   -- What the Settings rows set: written by the palette, read like a player's own settings but before
   -- them, so the player's file wins.
   own_prefs = '\\console-prefs.lua',
