@@ -26,6 +26,8 @@ The first press in a session shows the panel's frame while it reads the game's i
 
 ## What it does
 
+![The palette: a search for gold lists Gold, pinned, and Gold Ingot; under them the actions Give, Spawn, Equip and Unpin, and the line Enter sends](images/console.png)
+
 | Tab | From the game |
 |---|---|
 | Items | every item the game's own Item, Spawn or Equip list holds, with Give, Spawn and Equip where that list holds it, sent with those lists' own commands. With nothing typed the item categories show first; Enter on one shows its items |
@@ -86,6 +88,22 @@ The rows keep their values in `console-prefs.lua`. A setting your own settings f
 - A mistake in either file shows in the panel when it opens and in `UE4SS.log`, with the file's name and line: Lua that doesn't compile, a name that isn't a setting, a value of another type than the setting's, a number outside its limits (`limits`). Where one value is wrong, the file's other settings still apply.
 - A change to the keys or the tabs takes a game restart. Anything else: restart, or Read my files again.
 - Every word the panel shows is a setting (`text`, `words`, `kinds`, `key_words`, the tab and row labels), so your settings file can put them in another language. No translation ships with the mod. The names of items and commands are the game's.
+
+## What it doesn't do
+
+| Not there | Why |
+|---|---|
+| Controller | UE4SS gives a mod keyboard and mouse keys only. Steam Input can send a keyboard key from a controller button, so F2, Enter, Esc and the arrows can be put on buttons there; that isn't tested here. |
+| Reading the panel aloud | The game has no screen reader support for a mod to use, and this mod doesn't start other programs. |
+| Descriptions of the game's commands | The game ships none. The panel shows each command's name and parameters as the game has them. |
+| Undo for an item you gave | None of the game's Remove commands is for items. Undo is offered only for the lines `opposites` in `config.lua` lists. |
+| Item icons | The game holds each icon as a reference to a file it loads when it needs it. Showing them would mean loading every icon, which the panel doesn't do. |
+| The game's answer to a line it refuses | The game says so in its own card at the left (`[Cheat] Item type '…' was not found.`). It is dimmed while the panel is open. The panel doesn't copy it: the hooks I tried for that were in the build that crashed while a world loaded. |
+| Hiding the game's feedback form | F8 is the game's own key for that form. This mod doesn't open or close it. |
+| The UE4SS 3.0.1 release | It lacks the delayed game-thread functions (What it needs, above). |
+| A check for a newer version | The mod makes no network calls. `UE4SS.log` names the version you have. |
+| Anything on screen at the game's menu, or after a game update breaks the panel | The panel is built inside the game's own cheat panel, which exists only in the world. The log says what is wrong (If F2 does nothing, above). |
+| Dragging the panel with the mouse | The Settings tab moves and sizes it. |
 
 ## On a Moonpool server
 

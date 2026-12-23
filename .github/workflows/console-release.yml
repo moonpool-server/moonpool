@@ -53,11 +53,24 @@ jobs:
           printf '%s\n' "$version" > "$stage/MoonpoolConsole/version.txt"
           # The mod's page as its README, its links to other pages of the repository made whole.
           at="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME"
-          sed -E "s#\]\(\.\./([^)]*)\)#]($at/\1)#g; s#\]\(([^):\#][^):]*)\)#]($at/docs/\1)#g" \
+          # Its pictures go in the zip beside it, so they show without the repository.
+          grep -Eo '!\[[^]]*\]\(images/[^)]*\)' docs/moonpool-console.md \
+            | sed -E 's#.*\(images/([^)]*)\)#\1#' | sort -u > "$stage/pictures" || true
+          while IFS= read -r pic; do
+            cp "docs/images/$pic" "$stage/MoonpoolConsole/$pic"
+          done < "$stage/pictures"
+          sed -E -e "s#(!\[[^]]*\])\(images/([^)]*)\)#\1(pic:\2)#g" \
+            -e "s#\]\(\.\./([^)]*)\)#]($at/\1)#g" \
+            -e "s#\]\(([^):\#][^):]*)\)#]($at/docs/\1)#g" \
+            -e "s#\]\(pic:#](#g" \
             docs/moonpool-console.md > "$stage/MoonpoolConsole/README.md"
-          if grep -Eo '\]\([^)]*\)' "$stage/MoonpoolConsole/README.md" | grep -Ev '\]\((https://|#)'; then
-            echo "README.md still has a link that only works inside the repository"; exit 1
-          fi
+          grep -Eo '\]\([^)]*\)' "$stage/MoonpoolConsole/README.md" | grep -Ev '\]\((https://|#)' \
+            | sed -E 's#^\]\((.*)\)$#\1#' > "$stage/local-links" || true
+          while IFS= read -r link; do
+            if [ ! -f "$stage/MoonpoolConsole/$link" ]; then
+              echo "README.md links to $link, which is not in the zip"; exit 1
+            fi
+          done < "$stage/local-links"
           (cd "$stage" && zip -qrX "$GITHUB_WORKSPACE/$out" MoonpoolConsole)
           echo "file=$out" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
