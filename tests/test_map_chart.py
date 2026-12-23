@@ -141,11 +141,14 @@ def test_signals_show_after_the_delay_and_can_be_kept_off() -> None:
             subprocess.run([sys.executable, str(SCRIPT)], check=True, env=full)
             return json.loads((tmp / "public" / "map.json").read_text())
 
-        assert at(1000)["signals"] == []
-        assert at(1000 + 15 * 60)["signals"] == [[-3411, 3923, "Base <b>"], [-3387, 3900, "Tadpole"]]
+        assert at(1000, MAP_VEHICLES="true")["signals"] == []
+        assert at(1000 + 15 * 60, MAP_VEHICLES="true")["signals"] == [[-3411, 3923, "Base <b>"], [-3387, 3900, "Tadpole"]]
         # Player positions kept off the map keep off what follows them too.
-        assert at(1000 + 16 * 60, MAP_PLAYERS="false")["signals"] == [[-3411, 3923, "Base <b>"]]
-        assert at(1000 + 17 * 60, MAP_SIGNALS="false")["signals"] == []
+        assert at(1000 + 16 * 60, MAP_VEHICLES="true", MAP_PLAYERS="false")["signals"] == [[-3411, 3923, "Base <b>"]]
+        assert at(1000 + 17 * 60, MAP_VEHICLES="true", MAP_SIGNALS="false")["signals"] == []
+        # Unless asked for, a vehicle's signal is not on the map, and the one kept from before is dropped.
+        assert at(1000 + 18 * 60)["signals"] == [[-3411, 3923, "Base <b>"]]
+        assert sorted(json.loads(next(tmp.glob("map-chart-*.json")).read_text())["signals"]) == ["-3411,3923,Base <b>"]
 
 
 def test_players_can_be_kept_off_the_map() -> None:
@@ -349,7 +352,8 @@ def test_a_moving_signal_leaves_no_old_spots_in_the_chart_after_an_hour() -> Non
                 {"name": "Tadpole", "x": x, "y": 0, "tracked": True}, {"name": "Base", "x": 0, "y": 0, "tracked": False}]}))
             subprocess.run([sys.executable, str(SCRIPT)], check=True, env=dict(
                 os.environ, DATA_DIR=str(tmp), CONTROL_DIR=str(control), PUBLIC_DIR=str(tmp / "public"),
-                MAP_PAGE=str(ROOT / "web" / "map.html"), SN2_NOW=str(now), HOST_NAME="Host", WEB_MAP="true"))
+                MAP_PAGE=str(ROOT / "web" / "map.html"), SN2_NOW=str(now), HOST_NAME="Host", WEB_MAP="true",
+                MAP_VEHICLES="true"))
             return json.loads((tmp / "public" / "map.json").read_text())["signals"]
 
         for i in range(10):

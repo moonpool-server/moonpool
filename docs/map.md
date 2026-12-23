@@ -13,7 +13,7 @@
 | Shows | Leaves out |
 |---|---|
 | Each player where they were `MAP_DELAY_MINUTES` ago (15; 0 is the last position), coloured by depth, as "Player 1" etc. Names with `MAP_PLAYER_NAMES=true`, never with `SHOW_PLAYER_NAMES=false`. A player who left stays faded for an hour | Bases: the game's base position can be far from its rooms, so name a signal there instead |
-| Lifepods and the PDA signals everyone can see. A signal shows once it has stayed put for the delay, so a vehicle's shows where it was left | Signals hidden by default, such as undiscovered story places, and admin commands |
+| Lifepods and the PDA signals everyone can see. A signal shows once it has stayed put for the delay. With `MAP_VEHICLES=true`, also the signals that follow something: a vehicle and each of its parts, where they were left | Signals hidden by default, such as undiscovered story places, and admin commands. Signals that follow something, unless `MAP_VEHICLES=true` |
 | Fog over places nobody has visited, clearing along each player's route on the same delay, when a map picture is set | Players, explored places and signals that follow something, with `MAP_PLAYERS=false`; signals with `MAP_SIGNALS=false`. Both apply to `map.json` too |
 
 ## What the server keeps
