@@ -121,19 +121,22 @@ return {
     unfinished = { '^%[DEPRECATED', '^%[PLACEHOLDER', '^%[PH%]', '^%[TEST' } },
   -- The key hints along the bottom: a word and the key in a box. A {name} in key is the key that
   -- setting names, as set here or in a player's own settings; {tabs} is how many tabs are on screen.
-  -- core: shown always; the rest only after keys_key (F1).
+  -- core: shown always; the rest only after keys_key (F1). needs: shown only when its keys do something,
+  -- 'targets' with another player to pick, 'tabs' with more than one tab on screen.
   keys_key = 'F1',
   hints = { { label = 'Send', key = '{run_key}, double click', core = true },
     { label = 'Edit first', key = '{edit_key}', core = true },
     { label = 'Action', key = '{action_modifier}+{action_keys}' },
-    { label = 'For', key = '{action_modifier}+{target_keys}' },
-    { label = 'Tabs', key = '{tab_number_modifier} 1-{tabs}' },
+    { label = 'For', key = '{action_modifier}+{target_keys}', needs = 'targets' },
+    { label = 'Tabs', key = '{tab_number_modifier} 1-{tabs}', needs = 'tabs' },
     { label = 'Page', key = '{page_keys}' }, { label = 'Close', key = '{back_key}', core = true },
     { label = 'Keys', key = '{keys_key}', core = true } },
   -- Who an item, or a server command marked per_player (heal), is for: the player, another player in
-  -- the game, or everyone. For someone else the chosen action's own line is run as them by the server's
-  -- console (for_others: {word}, {who}, {line}), so Spawn spawns at each one's own place. everyone_word
-  -- is the server's word for all players.
+  -- the game, or everyone. The For line has max_targets places; with more players it says how many it
+  -- leaves out, and @ with the start of a name in the search picks any of them ("gold 5 @jo"). For
+  -- someone else the chosen action's own line is run as them by the server's console (for_others:
+  -- {word}, {who}, {line}), so Spawn spawns at each one's own place. everyone_word is the server's
+  -- word for all players.
   max_targets = 8,
   for_others = '{word} @{who} {line}',
   everyone_word = 'all',
@@ -147,9 +150,15 @@ return {
     for_label = 'For:',
     me = 'Me',
     everyone = 'Everyone',
+    more_targets = '+{count} more: type @name',
+    nobody_named = "no player's name starts with {name}",
+    several_named = 'more than one player starts with {name}: type more of the name',
     found = '{count} results',
     found_one = '1 result',
     found_more = '{shown} of {count} results',
+    found_near = 'no exact match; closest: {count}',
+    -- In a command's signature while its line is typed: the parameter being typed.
+    param_now = '[ {param} ]',
     sent = 'Sent: {line}',
     confirm = 'Enter again to send to everyone: {line}',
     undo = 'Sent: {line}    Undo: {undo}',

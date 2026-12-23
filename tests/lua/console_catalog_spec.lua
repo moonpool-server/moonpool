@@ -76,6 +76,23 @@ local top, all = cat.search(mixed, '', 2)
 check(#top == 2 and all == 3, 'limit cuts the rows but the count says how many matched')
 check(#cat.search(mixed, 'repair', nil, 'command') == 0, 'a kind limits the search to it')
 check(names(cat.search(mixed, 'r.p')) == '', 'a query is matched as text, not as a pattern')
+do
+  local metals = { { key = 't', name = 'Titanium', detail = 'Resource', kind = 'item' },
+    { key = 'i', name = 'Titanium Ingot', detail = 'Resource', kind = 'item' },
+    { key = 'g', name = 'Glass', detail = 'Resource', kind = 'item' } }
+  local list, count, nearly = cat.search(metals, 'titanum')
+  check(names(list) == 'Titanium,Titanium Ingot' and count == 2 and nearly == true,
+    'a word one letter short finds the rows it nearly names, and says they are near')
+  check(names(cat.search(metals, 'tiatnium')) == 'Titanium,Titanium Ingot', 'two letters swapped still finds it')
+  check(names(cat.search(metals, 'titaniumm ingot')) == 'Titanium Ingot', 'the other words still have to be there')
+  check(names(cat.search(metals, 'glxss')) == 'Glass', 'one wrong letter still finds it')
+  check(names(cat.search(metals, 'gxxss')) == '', 'two wrong letters find nothing')
+  check(names(cat.search(metals, 'gls')) == '', 'a word under four letters has to be exact')
+  check(names(cat.search(metals, 'kitanium')) == '', 'the first letter has to be right')
+  list, count, nearly = cat.search(metals, 'titan')
+  check(#list == 2 and count == 2 and nearly == false, 'rows that have the word are not called near')
+  check(select(3, cat.search(metals, 'zzzz')) == false, 'nothing found is not called near')
+end
 
 local own = cat.own({ { name = 'Day', line = 'DayOnly 1' }, { name = 'bad' }, 'junk' })
 check(#own == 1 and cat.line(own[1], own[1].actions[1]) == 'DayOnly 1',
@@ -251,6 +268,57 @@ do
   for _, n in ipairs(per_frame) do most = math.max(most, n) end
   check(most == 1, 'stage runs at most one step per frame')
   check(finished, 'stage calls done after the last step')
+end
+
+do
+  local slomo = cat.game_commands({ slomo = 'Slomo' }, '', { Slomo = { { name = 'Rate', kind = 'number' } } })[1]
+  local to_give = cat.host_commands({ word = 'mp', commands = { give = { aliases = { 'give' },
+    args = { { name = 'who' }, { name = 'item' }, { name = 'count', default = '1' } } } } })[1]
+  local known = { slomo = slomo, give = to_give }
+  local function typing(text) return cat.typing(text, 'mp', known, '[ {param} ]') end
+  check(typing('slomo') == nil, 'no signature while the command name is still being typed')
+  check(typing('slomo ') == 'Slomo  [ <Rate: number> ]', 'after the name and a space the first parameter is marked')
+  check(typing('SLOMO 0.5') == 'Slomo  [ <Rate: number> ]', 'and while its value is typed')
+  check(typing('slomo 0.5 ') == 'Slomo  <Rate: number>', 'past the last parameter none is marked')
+  check(typing('give john gl') == 'mp give  <who>  [ <item> ]  [count = 1]', "a server command's second parameter")
+  check(typing('mp give john glass ') == 'mp give  <who>  <item>  [ [count = 1] ]', "led by the server's word too")
+  check(typing('glass 10') == nil, 'a line that begins with no command has no signature')
+  check(typing('mp ') == nil and typing('') == nil, "the server's word alone names no command")
+end
+
+do
+  local order = cat.search({ { key = 'a', name = 'Aaa', detail = '' }, { key = 'b', name = 'B', detail = '' },
+    { key = 'c', name = 'Cc', detail = '' } }, '', nil, nil, { c = 1, a = 2 })
+  check(names(order) == 'Cc,Aaa,B', 'rows put first keep the order they were given')
+end
+
+do
+  local players = { { label = 'Me' }, { label = 'John Smith', who = 'John Smith' }, { label = 'Joan', who = 'Joan' },
+    { label = 'Zed', who = 'Zed' }, { label = 'Everyone', who = 'all' } }
+  check(cat.target_named(players, 'z') == 4, 'the start of a name picks that player')
+  check(cat.target_named(players, 'JOAN') == 3, 'whatever the case')
+  local i, several = cat.target_named(players, 'jo')
+  check(i == nil and several == 2, 'a start two players share picks neither, and says there are two')
+  i, several = cat.target_named(players, 'bob')
+  check(i == nil and several == 0, 'a name no player has picks no one')
+  check(cat.target_named(players, 'all') == 5 and cat.target_named(players, 'every') == 5,
+    "everyone goes by its own label and by the server's word")
+  check(cat.target_named({ { label = 'Jo', who = 'Jo' }, { label = 'John', who = 'John' } }, 'jo') == 1,
+    'a whole name wins over a name that only starts with it')
+  check(cat.pending({ text = 'gold @bob', search = 'gold', nobody = 'no such player', entry = { name = 'Gold' },
+    action = { line = 'Item gold 1' } }).nobody == 'no such player', 'with a name no one has, nothing is sent')
+  local function slots(chosen, max)
+    local o = {}
+    for n, s in ipairs(cat.target_slots(players, chosen, max, '+{count}')) do
+      o[n] = s.label .. ':' .. tostring(s.index)
+    end
+    return table.concat(o, ' ')
+  end
+  check(slots(1, 8) == 'Me:1 John Smith:2 Joan:3 Zed:4 Everyone:5', 'everyone has a place when there are enough')
+  check(slots(1, 4) == 'Me:1 John Smith:2 +2:nil Everyone:5',
+    'with too few places the first ones and everyone stay, and one place counts the rest')
+  check(slots(4, 4) == 'Me:1 Zed:4 +2:nil Everyone:5', 'a chosen player the line would leave out takes a place')
+  check(slots(5, 4) == 'Me:1 John Smith:2 +2:nil Everyone:5', 'everyone chosen changes no place')
 end
 
 if failures > 0 then os.exit(1) end

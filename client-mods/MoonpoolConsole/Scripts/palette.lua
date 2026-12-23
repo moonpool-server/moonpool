@@ -136,6 +136,7 @@ local function add_fact(facts, asset)
 end
 
 local entries  -- every row but the recent ones, built at the first opening
+local by_command = {}  -- lower case name -> the row of a game or server command (the server's first)
 local function own_rows() return catalog.own(values(HOME .. CFG.own_commands)) end
 -- Objects of a class the game keeps (its one list view model, its one list widget, the player's
 -- controller), found once: each FindAllOf walks every object in the game, about 30 ms. Found again
@@ -286,9 +287,12 @@ local function prepare(pc, done)
       local server = catalog.host_commands(host)
       local own = own_rows()
       local macros = catalog.macros(macro_list or CFG.macros, macro_line or CFG.run_macro)
-      entries = {}
+      entries, by_command = {}, {}
       for _, list in ipairs({ items, server, game, macros, own }) do
         for _, e in ipairs(list) do entries[#entries + 1] = e end
+      end
+      for _, list in ipairs({ server, game }) do
+        for _, e in ipairs(list) do by_command[e.name:lower()] = by_command[e.name:lower()] or e end
       end
       say('entries', { items = #items, game = #game, server = #server, own = #own, macros = #macros,
         from = macro_list and 'the game' or 'config.lua' })
@@ -298,7 +302,7 @@ local function prepare(pc, done)
     done()
   end)
 end
--- The lines run before, as rows first in line while nothing is typed; each offers Undo when a rule in
+-- The lines run before, as rows first in line (newest first) while nothing is typed; each offers Undo when a rule in
 -- config.lua knows the line that undoes it.
 local function with_recent()
   local all, first = {}, {}
@@ -308,7 +312,7 @@ local function with_recent()
     if undo then acts[2] = { label = 'Undo', line = undo } end
     all[#all + 1] = { key = 'recent:' .. i, name = line, kind = 'recent', detail = CFG.text.recent_detail,
       actions = acts, args = {} }
-    first[all[#all].key] = true
+    first[all[#all].key] = i
   end
   for _, e in ipairs(entries or {}) do all[#all + 1] = e end
   return all, first
@@ -494,7 +498,7 @@ local function build_ui(w)
   add(col, u.answer_area, margin(0, 4, 0, 0))
   -- The keys along the bottom: a word and the key in a box each.
   local hints = make(tree, G.wrap_box)  -- wraps onto a second line when the panel is narrow
-  u.more_hints, u.hint_caps = {}, {}
+  u.hints = {}
   for _, h in ipairs(CFG.hints) do
     local group = make(tree, G.horizontal)  -- one hint, kept on one line
     local word = text_block(tree, CFG.sizes.small, C.text)
@@ -502,7 +506,6 @@ local function build_ui(w)
     add(group, word, margin(0, 3, 4, 0), true)
     local cap = text_block(tree, CFG.sizes.small, C.accent)
     set_text(cap, route.hint(h.key, CFG, { tabs = #CFG.tabs }))
-    u.hint_caps[#u.hint_caps + 1] = { cap = cap, key = h.key }  -- written again at each opening
     local frame = make(tree, G.border)
     ucall(frame, G.set_brush_color, C.key)
     ucall(frame, G.set_border_padding, margin(5, 1))
@@ -512,10 +515,9 @@ local function build_ui(w)
     set_text(close, ')')
     add(group, close, margin(0, 3, 0, 0), true)
     add(hints, group, margin(0, 0, 16, 2), 'wrap')
-    if not h.core then
-      u.more_hints[#u.more_hints + 1] = group
-      ucall(group, G.set_visibility, G.collapsed)
-    end
+    -- Written again, and shown or not, at each opening (show_hints).
+    u.hints[#u.hints + 1] = { group = group, cap = cap, key = h.key, core = h.core, needs = h.needs }
+    if not h.core then ucall(group, G.set_visibility, G.collapsed) end
   end
   add(col, hints, margin(0, 8, 0, 0))
   return u
@@ -562,8 +564,10 @@ end
 -- ---- what it shows -----------------------------------------------------------------------------
 
 local query, tab, found, chosen, action = nil, 1, {}, 1, 1
+local nobody  -- what is wrong with a name typed after @ (no player, or several), said in place of the preview
 local empty_tab = {}  -- tabs with nothing in them, not shown
 local targets, target = {}, 1  -- who an item is for: { label, who } each, who nil for the player
+local target_slots = {}        -- the ones the For line shows now (catalog.target_slots)
 -- The players now in the game, from its own player list (this player first, as "me"), then everyone.
 local function read_targets(pc)
   local out, mine = { { label = CFG.text.me } }, nil
@@ -580,7 +584,7 @@ local function read_targets(pc)
       if valid(ps) and not (valid(mine) and ps:GetAddress() == mine:GetAddress()) then
         local name
         pcall(function() name = ps[G.player_name]:ToString() end)
-        if name and name ~= '' and #out < CFG.max_targets - 1 then out[#out + 1] = { label = name, who = name } end
+        if name and name ~= '' then out[#out + 1] = { label = name, who = name } end
       end
     end
   end)
@@ -590,8 +594,8 @@ end
 -- What Enter does now (catalog.pending) with the search line as last read, and the count in it.
 local function pending(clicked)
   local e = found[chosen]
-  local wanted, count = route.count(query or '')
-  return catalog.pending({ text = query or '', search = wanted, count = count, entry = e,
+  local wanted, count = route.count((route.who(query or '', WORD)))
+  return catalog.pending({ text = query or '', search = wanted, count = count, entry = e, nobody = nobody,
     action = e and (e.actions[action] or e.actions[1]), clicked = clicked, game = game_commands(), word = WORD,
     host = host, who = targets[target] and targets[target].who, everyone = CFG.everyone_word,
     for_others = CFG.for_others, typed = typed }), count
@@ -606,7 +610,7 @@ local function mark()
   -- The widget, no animation, just into view (EDescendantScrollDestination 0), no padding.
   if ui.rows[chosen] then ucall(ui.scroll, G.scroll_into_view, ui.rows[chosen].frame, false, 0, 0.0) end
   local e = chosen_entry()
-  set_text(ui.signature, e and e.signature or '')
+  set_text(ui.signature, catalog.typing(query, WORD, by_command, CFG.text.param_now) or (e and e.signature) or '')
   local acts = e and e.actions or {}
   for i, t in ipairs(ui.acts) do
     local a = #acts > 1 and acts[i]
@@ -616,18 +620,21 @@ local function mark()
   end
   local has_targets = catalog.for_anyone(e) and #targets > 1
   ucall(ui.for_row, G.set_visibility, has_targets and G.shown or G.collapsed)
+  target_slots = has_targets and catalog.target_slots(targets, target, CFG.max_targets, CFG.text.more_targets) or {}
   for i, t in ipairs(ui.targets) do
-    local who = has_targets and targets[i]
-    ucall(ui.target_areas[i], G.set_visibility, who and G.clickable or G.collapsed)
-    if who then
-      set_text(t, who.label)
-      set_color(t, i == target and C.amber or C.muted)
-      ucall(ui.target_areas[i], G.set_brush_color, i == target and C.chosen or C.row)
+    local slot = target_slots[i]
+    ucall(ui.target_areas[i], G.set_visibility, slot and G.clickable or G.collapsed)
+    if slot then
+      set_text(t, slot.label)
+      set_color(t, slot.index == target and C.amber or C.muted)
+      ucall(ui.target_areas[i], G.set_brush_color, slot.index == target and C.chosen or C.row)
     end
   end
   local p, count = pending()
   local said = ''
-  if p and p.missing then
+  if p and p.nobody then
+    said = p.nobody
+  elseif p and p.missing then
     said = route.fill(CFG.text.needs, { arg = p.missing })
   elseif p then
     said = route.fill(CFG.text.preview, { line = p.line })
@@ -655,12 +662,21 @@ local function draw()
 end
 local function search(text)
   local t = os.clock()
-  local wanted, count = route.count(text)
+  -- A name after @ picks who it is for, when there is someone to pick and the name is one player's.
+  local rest, name = route.who(text, WORD)
+  nobody = nil
+  if name and name ~= '' and #targets > 1 then
+    local i, several = catalog.target_named(targets, name)
+    if i then target = i
+    else nobody = route.fill(several > 0 and CFG.text.several_named or CFG.text.nobody_named, { name = name }) end
+  end
+  local wanted, count = route.count(rest)
   local rows, recent_first = with_recent()
   rows = catalog.searchable(rows, CFG.tabs[tab].kind, wanted)
-  local list, all = catalog.search(rows, wanted, CFG.max_rows, CFG.tabs[tab].kind, recent_first)
+  local list, all, nearly = catalog.search(rows, wanted, CFG.max_rows, CFG.tabs[tab].kind, recent_first)
   found, chosen, action = list, 1, 1
-  local found_text = all > #found and CFG.text.found_more or all == 1 and CFG.text.found_one or CFG.text.found
+  local found_text = nearly and CFG.text.found_near or all > #found and CFG.text.found_more
+    or all == 1 and CFG.text.found_one or CFG.text.found
   set_text(ui.count, route.fill(found_text, { shown = #found, count = all }))
   draw()
   trace('searching', t)
@@ -737,6 +753,11 @@ local function run(clicked)
   read_box()
   local p = pending(clicked)
   if not p then return set_box('') end
+  if p.nobody then
+    set_text(ui.receipt, p.nobody)
+    set_color(ui.receipt, C.failed)
+    return
+  end
   if p.missing then
     set_text(ui.receipt, route.fill(CFG.text.missing, { arg = p.missing }))
     set_color(ui.receipt, C.muted)
@@ -762,15 +783,26 @@ local function edit()
   if not shown or not ui then return end
   read_box()
   local p = found[chosen] and pending(true)
-  if p then set_box(p.draft or p.keep) end
+  if p and not p.nobody then set_box(p.draft or p.keep) end
   focus_box()
 end
--- F1: the other key hints, shown or put away.
+-- The key hints on screen: the core ones, and after F1 the rest. One whose keys do nothing now (its
+-- needs: more than one player to pick from, more than one tab) is left out.
 local keys_shown = false
+local function show_hints()
+  local tabs = 0
+  for i = 1, #CFG.tabs do tabs = tabs + (empty_tab[i] and 0 or 1) end
+  local have = { targets = #targets > 1, tabs = tabs > 1 }
+  for _, h in ipairs(ui.hints) do
+    set_text(h.cap, route.hint(h.key, CFG, { tabs = tabs }))
+    local on = (h.core or keys_shown) and (h.needs == nil or have[h.needs] == true)
+    ucall(h.group, G.set_visibility, on and G.shown or G.collapsed)
+  end
+end
 local function toggle_keys()
   if not (shown and ui) then return end
   keys_shown = not keys_shown
-  for _, w in ipairs(ui.more_hints) do ucall(w, G.set_visibility, keys_shown and G.shown or G.collapsed) end
+  show_hints()
 end
 -- Ctrl and Up or Down: who an item is for.
 local function step_target(step)
@@ -787,6 +819,12 @@ local function step_action(step)
 end
 local function nav(step)
   if not shown or #found == 0 then return end
+  -- One step up from the first row with nothing typed: the newest line run before goes into the
+  -- search line, as Up does in a console.
+  if step == -1 and chosen == 1 and box_text() == '' and recent[1] then
+    set_box(recent[1])
+    return focus_box()
+  end
   chosen = math.max(1, math.min(#found, chosen + step))
   action = 1
   mark()
@@ -828,7 +866,11 @@ local function click_at_mouse()
     end
   end
   for i, area in ipairs(ui.target_areas) do
-    if targets[i] and hovered(area) then target = i; mark(); return true end
+    local slot = target_slots[i]
+    if slot and hovered(area) then
+      if slot.index then target = slot.index; mark() end
+      return true
+    end
   end
   local e = chosen_entry()
   for i, area in ipairs(ui.act_areas) do
@@ -954,10 +996,6 @@ function toggle()
       empty_tab[i] = def.kind ~= nil and def.kind ~= 'recent' and not have[def.kind]
       if ui.tab_areas[i] then ucall(ui.tab_areas[i], G.set_visibility, empty_tab[i] and G.collapsed or G.clickable) end
     end
-    -- The hints name the keys in use and count the tabs shown.
-    local tabs = 0
-    for i = 1, #CFG.tabs do tabs = tabs + (empty_tab[i] and 0 or 1) end
-    for _, h in ipairs(ui.hint_caps) do set_text(h.cap, route.hint(h.key, CFG, { tabs = tabs })) end
   end
   if not ucall(w, G.set_visibility, want and G.shown or G.hidden) then return end
   shown = want
@@ -967,6 +1005,7 @@ function toggle()
     set_box('')
     query = nil
     targets, target = read_targets(pc), 1
+    show_hints()
     -- What was wrong with the player's own files, when something was; else what the player looks at.
     local wrong = {}
     for i = 1, math.min(#problems, CFG.answer_lines) do wrong[i] = problems[i] end
