@@ -342,5 +342,52 @@ do
   cat.words = shipped
 end
 
+do
+  local gold = { key = 'item:gold', name = 'Gold', kind = 'item', args = {},
+    actions = { { label = 'Give', line = 'Item gold 1' } } }
+  local size = cat.settings({ { name = 'Text larger' } })[1]
+  local rows = cat.with_pin({ gold, size })
+  check(#gold.actions == 2 and gold.actions[2].pin == true and #size.actions == 1,
+    'every row but a Settings row gets a Pin action, last')
+  cat.with_pin(rows)
+  check(#gold.actions == 2, 'and gets it once')
+  local sent = 0
+  local function state(action) return { text = 'gold', search = 'gold', entry = gold, action = action, word = 'mp',
+    typed = function() sent = sent + 1 end } end
+  local p = cat.pending(state(gold.actions[2]))
+  check(p.pin == gold and p.line == nil and sent == 0, 'the Pin action hands back the row and sends nothing')
+  check(cat.pending(state(gold.actions[1])).line == 'Item gold 1', 'the row beside it still sends its line')
+
+  local lines = cat.pinned_lines({ 'item:gold', 'line:slomo 1', 'line:mp heal all' }, 'pinned line')
+  check(#lines == 2 and lines[1].name == 'slomo 1' and lines[1].key == cat.line_key('slomo 1')
+    and lines[1].kind == 'pinned' and lines[2].actions[1].line == 'mp heal all',
+    'a pinned line is a row that runs it; a pinned row needs none')
+  local went = cat.pending({ text = '', search = '', entry = lines[1], action = lines[1].actions[1], word = 'mp',
+    typed = function(text) return { line = 'typed: ' .. text } end })
+  check(went.line == 'typed: slomo 1' and went.keep == 'slomo 1', 'a pinned line goes the way a typed one does')
+  check(names(cat.only({ gold, size, lines[1] }, { ['item:gold'] = 1, [lines[1].key] = 2 })) == 'Gold,slomo 1',
+    'the Pinned tab holds only the pinned rows')
+
+  local some = cat.items({ A = { label = 'Axe', category = 'Tools', published = true },
+    B = { label = 'Bar', category = 'Resource', published = true },
+    C = { label = 'Coal', category = 'Resource', published = true },
+    D = { label = 'Dust', category = '', published = true } }, { { label = 'Give', line = 'Item {id} {count}' } })
+  local cats = cat.categories(some, 'items: {count}')
+  check(names(cats) == 'Resource,Tools' and cats[1].detail == 'items: 2' and cats[2].detail == 'items: 1',
+    'the categories of the items shown, most items first; an item with none adds none')
+  local c = cat.pending({ text = '', search = '', entry = cats[1], action = cats[1].actions[1], word = 'mp',
+    typed = function() sent = sent + 1 end })
+  check(c.fill == 'resource ' and c.line == nil and sent == 0, 'a category fills the search and sends nothing')
+  check(names(cat.search(some, c.fill)) == 'Bar,Coal', "and that search finds the category's items")
+  check(#cat.with_pin({ cats[1] })[1].actions == 1, 'a category is not for pinning')
+
+  local tabs = { { label = 'All' }, { label = 'Items', kind = 'item' }, { label = 'Server', kind = 'server' },
+    { label = 'Recent', kind = 'recent' }, { label = 'Pinned', pinned = true } }
+  local empty = cat.empty_tabs(tabs, { gold }, 0)
+  check(not empty[1] and not empty[2] and empty[3] and not empty[4] and empty[5],
+    'a tab with no row of its kind, and Pinned with no pin, is not shown; All and Recent always are')
+  check(not cat.empty_tabs(tabs, { gold }, 1)[5], 'Pinned shows once a row is pinned')
+end
+
 if failures > 0 then os.exit(1) end
 print('console catalog: ok')

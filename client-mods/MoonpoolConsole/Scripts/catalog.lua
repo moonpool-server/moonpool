@@ -5,7 +5,7 @@ local M = {}
 local function lower(s) return tostring(s or ''):lower() end
 
 -- The words the rows made here carry; the palette sets them from its settings (words).
-M.words = { run = 'Run', change = 'Change' }
+M.words = { run = 'Run', change = 'Change', pin = 'Pin', show = 'Show' }
 
 -- An entry: { key, name, detail, kind, actions = { { label, line = template } }, args = { {name, default} } }.
 -- A template's {names} are filled from the entry (id) and its args when an action runs.
@@ -31,7 +31,7 @@ function M.items(facts, actions, show_unpublished, hidden_categories)
       end
     end
     if (f.published or show_unpublished) and f.label ~= '' and not (hidden and not show_unpublished) and #acts > 0 then
-      out[#out + 1] = { key = 'item:' .. id, id = id, name = f.label, kind = 'item',
+      out[#out + 1] = { key = 'item:' .. id, id = id, name = f.label, kind = 'item', category = f.category,
         detail = named[f.label] > 1 and ((f.category ~= '' and f.category .. ' · ' or '') .. id)
           or (f.category ~= '' and f.category or id), actions = acts,
         args = { { name = 'count', default = '1' } } }
@@ -189,6 +189,57 @@ function M.settings(list)
     out[#out + 1] = { key = 'setting:' .. row.name, name = row.name, kind = 'setting', detail = row.detail or '',
       actions = { { label = M.words.change, set = row } }, args = {} }
   end
+  return out
+end
+
+-- The key of the row for a line as typed, pinned or run before.
+M.LINE = 'line:'
+function M.line_key(line) return M.LINE .. tostring(line) end
+-- The pinned lines as rows: each pinned key that is a line's (M.line_key) gets a row that runs it;
+-- the other pins are rows that exist already.
+function M.pinned_lines(pins, detail)
+  local out = {}
+  for _, key in ipairs(pins or {}) do
+    if key:sub(1, #M.LINE) == M.LINE then
+      out[#out + 1] = { key = key, name = key:sub(#M.LINE + 1), kind = 'pinned', detail = tostring(detail or ''),
+        actions = { { label = M.words.run, line = key:sub(#M.LINE + 1) } }, args = {} }
+    end
+  end
+  return out
+end
+-- Every row can be pinned: an action more, last, that sends nothing (M.pending hands back { pin }).
+-- The Settings rows and the categories are not for pinning.
+function M.with_pin(entries)
+  for _, e in ipairs(entries or {}) do
+    local last = e.actions[#e.actions]
+    if e.kind ~= 'setting' and e.kind ~= 'category' and not (last and last.pin) then
+      e.actions[#e.actions + 1] = { label = M.words.pin, pin = true }
+    end
+  end
+  return entries
+end
+-- The items' categories as rows, most items first: Enter on one puts its name in the search, which
+-- then shows that category's items (an item's category is in its detail). Nothing is sent.
+function M.categories(items, detail)
+  local count, out = {}, {}
+  for _, e in ipairs(items or {}) do
+    if e.category and e.category ~= '' then count[e.category] = (count[e.category] or 0) + 1 end
+  end
+  for name, n in pairs(count) do
+    out[#out + 1] = { key = 'category:' .. name, name = name, kind = 'category', count = n,
+      detail = (tostring(detail or '{count}'):gsub('{count}', tostring(n))),
+      actions = { { label = M.words.show, fill = lower(name) .. ' ' } }, args = {} }
+  end
+  table.sort(out, function(a, b)
+    if a.count ~= b.count then return a.count > b.count end
+    return a.name < b.name
+  end)
+  return out
+end
+-- Only the rows whose key is in keys (key -> anything).
+function M.only(entries, keys)
+  local out = {}
+  for _, e in ipairs(entries or {}) do if keys[e.key] then out[#out + 1] = e end end
   return out
 end
 
@@ -396,7 +447,8 @@ function M.for_anyone(e) return e ~= nil and (e.kind == 'item' or e.per_player =
 -- row and its chosen action), clicked (the row itself was double clicked), game (the game's command
 -- names in lower case), word, host (the server's command list), who (another player's name or everyone,
 -- the word for all players), for_others (the template), typed (a typed line as it goes: { line, here }).
--- A Settings row comes back as { set = the row }: nothing is sent, whatever was typed.
+-- A Settings row comes back as { set = the row }, the Pin action as { pin = the row } and a category
+-- as { fill = what to put in the search }: nothing is sent, whatever was typed.
 -- nobody: a name typed after @ that no player has; then { nobody } comes back and nothing is sent.
 -- Returns nil when there is nothing to send; { missing, draft } when the action needs an argument
 -- nobody gave (draft: the line up to it); else { line, here (this PC's console), keep (the line for
@@ -408,6 +460,8 @@ function M.pending(s)
   local e, text = s.entry, tostring(s.text or '')
   if e and not s.action then return nil end
   if e and s.action.set then return { set = s.action.set } end
+  if e and s.action.pin then return { pin = e } end
+  if e and s.action.fill then return { fill = s.action.fill } end
   if s.nobody then return { nobody = s.nobody } end
   local first = lower(text:match('^%s*(%S+)%s+%S') or '')
   local host = type(s.host) == 'table' and s.host or {}
@@ -426,11 +480,23 @@ function M.pending(s)
     return { line = line, keep = line, confirm = s.who == s.everyone }
   end
   if s.action.local_run then return { line = line, here = true, keep = line } end
-  if e.kind == 'server' or e.kind == 'recent' or e.kind == 'own' then
+  if e.kind == 'server' or e.kind == 'recent' or e.kind == 'own' or e.kind == 'pinned' then
     local t = s.typed(line)
     return t and { line = t.line, here = t.here, keep = line }
   end
   return { line = line, keep = line }
+end
+
+-- Which tabs have nothing in them, so are not shown: [i] = true. A tab of one kind needs a row of
+-- that kind; the Pinned tab (pinned = true) needs a pin; All and Recent always show.
+function M.empty_tabs(tabs, entries, pins)
+  local have, out = {}, {}
+  for _, e in ipairs(entries or {}) do have[e.kind] = true end
+  for i, def in ipairs(tabs) do
+    if def.pinned then out[i] = pins == 0
+    else out[i] = def.kind ~= nil and def.kind ~= 'recent' and not have[def.kind] end
+  end
+  return out
 end
 
 -- The tab Alt and n shows: the nth of count tabs that is not hidden (hidden[i] true). Nil past the last.

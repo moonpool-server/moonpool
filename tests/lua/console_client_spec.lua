@@ -187,7 +187,8 @@ check(debug.gethook() == nil, 'and nothing is left counting steps')
 t, err, fname = own_file("return 'F3'")
 check(t == nil and err == fname .. ': returns no table', 'a file that returns something else is not used')
 check(cfg.own_steps >= 100000, 'the shipped limit leaves room for a long list of rows')
-for _, name in ipairs({ cfg.own_settings, cfg.own_commands, cfg.own_prefs, cfg.history.file, cfg.write_test }) do
+for _, name in ipairs({ cfg.own_settings, cfg.own_commands, cfg.own_prefs, cfg.history.file, cfg.pins.file,
+  cfg.write_test }) do
   check(name:match('^\\[%w%-%.]+$') ~= nil, name .. ' is a file name, kept in one folder with the others')
 end
 
@@ -339,7 +340,7 @@ end
 
 -- The Settings rows: each moves settings that exist and have limits, or does something the palette knows.
 do
-  local acts = { read_again = true, clear_recent = true, shipped = true }
+  local acts = { read_again = true, clear_recent = true, clear_pins = true, shipped = true }
   for _, row in ipairs(cfg.settings) do
     check((row.change ~= nil) ~= (row.act ~= nil), 'the row ' .. row.name .. ' changes a setting or does one thing')
     check(row.act == nil or acts[row.act], 'the row ' .. row.name .. ' does something the palette knows')
@@ -362,6 +363,25 @@ do
   check(route.same({ a = { 1, 2 }, b = 'x' }, { a = { 1, 2 }, b = 'x' })
     and not route.same({ a = { 1 } }, { a = { 1, 2 } }) and not route.same({ a = 1 }, { a = 1, b = 2 })
     and not route.same('F2', 'F3'), 'two settings are compared table by table')
+end
+
+do
+  local pins, on = route.pin({}, 'item:DA_Gold_ItemType', 3)
+  check(on == true and pins[1] == 'item:DA_Gold_ItemType', 'a row is pinned by its key')
+  pins, on = route.pin(pins, 'line:slomo 1', 3)
+  check(on == true and #pins == 2, 'a second pin goes after the first')
+  local file = route.pins_text(pins)
+  check(file == 'item:DA_Gold_ItemType\nline:slomo 1\n', 'the pins file: a key to a line, in order')
+  local back = route.pins(file)
+  check(#back == 2 and back[1] == pins[1] and back[2] == 'line:slomo 1', 'and reads back as it was written')
+  check(#route.pins('a\r\n\n  \na\nb') == 2, 'an empty line and a key held twice are skipped')
+  pins, on = route.pin(pins, 'line:slomo 1', 3)
+  check(on == false and #pins == 1, 'pinning a pinned row takes the pin away')
+  local full, went = route.pin({ 'a', 'b', 'c' }, 'd', 3)
+  check(went == nil and #full == 3, 'a full list takes no more pins')
+  check(select(2, route.pin(full, 'b', 3)) == false, 'and still lets one go')
+  check(route.pins_text({}) == '' and #route.pins('') == 0, 'no pins: an empty file')
+  check(select(2, route.pin({}, 'line:a\nb', 3)) == false, 'a key with a line break in it is not pinned')
 end
 
 if failures > 0 then os.exit(1) end

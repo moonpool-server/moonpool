@@ -832,6 +832,13 @@ policy_env() {
   [ "$status" -eq 0 ]
 }
 
+@test "the console palette opens, searches, sends, pins and takes its settings against a stand-in game" {
+  command -v lua5.4 >/dev/null || skip "lua5.4 not installed (the pre-commit image adds it)"
+  run lua5.4 tests/lua/console_palette_spec.lua
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
 @test "hosted poll scans only on player changes or the safety interval" {
   command -v lua5.4 >/dev/null || skip "lua5.4 not installed (the pre-commit image adds it)"
   run lua5.4 tests/lua/hosted_poll_spec.lua
