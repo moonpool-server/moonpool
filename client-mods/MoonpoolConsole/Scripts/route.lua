@@ -60,10 +60,23 @@ function M.fill(template, values)
   return (tostring(template):gsub('{(%w+)}', function(k) return tostring((values or {})[k]) end))
 end
 
+-- What is wrong with value for the setting name, by limits: name -> { lowest, highest } for a number,
+-- or the list of words a text may be. Nil when it is allowed, or when the setting has no limit.
+local function outside(limits, name, value)
+  local limit = (limits or {})[name]
+  if not limit then return nil end
+  if type(value) == 'number' and type(limit[1]) == 'number' then
+    if value >= limit[1] and value <= limit[2] then return nil end
+    return name .. ' is ' .. value .. '; it goes from ' .. limit[1] .. ' to ' .. limit[2]
+  end
+  for _, word in ipairs(limit) do if word == value then return nil end end
+  return name .. ' is ' .. tostring(value) .. '; it is one of ' .. table.concat(limit, ', ')
+end
 -- base with over's values laid on top, table by table: a player's own settings change only the keys
 -- they name. A shipped list (a table with [1]) is replaced whole. A value of another type than the
--- shipped one, and a name the shipped settings don't have at the top, are left out and named in refused.
-local function merge(base, over, refused, path)
+-- shipped one, a name the shipped settings don't have at the top, and a value outside its limits
+-- (limits, as outside reads them) are left out and named in refused.
+local function merge(base, over, refused, path, limits)
   for k, v in pairs(over) do
     local name, had = path .. tostring(k), base[k]
     if had == nil and path == '' then
@@ -71,15 +84,98 @@ local function merge(base, over, refused, path)
     elseif had ~= nil and type(v) ~= type(had) then
       refused[#refused + 1] = name .. ' is a ' .. type(v) .. '; the setting is a ' .. type(had)
     elseif type(v) == 'table' and type(had) == 'table' and had[1] == nil then
-      merge(had, v, refused, name .. '.')
+      merge(had, v, refused, name .. '.', limits)
+    elseif outside(limits, name, v) then
+      refused[#refused + 1] = outside(limits, name, v)
     else
       base[k] = v
     end
   end
 end
-function M.merge(base, over, refused)
-  if type(over) == 'table' then merge(base, over, refused or {}, '') end
+function M.merge(base, over, refused, limits)
+  if type(over) == 'table' then merge(base, over, refused or {}, '', limits) end
   return base
+end
+
+-- Whether two settings are the same, table by table.
+function M.same(a, b)
+  if type(a) ~= 'table' or type(b) ~= 'table' then return a == b end
+  for k, v in pairs(a) do if not M.same(v, b[k]) then return false end end
+  for k in pairs(b) do if a[k] == nil then return false end end
+  return true
+end
+-- The colours in use: the shipped ones (colors) with the chosen theme's laid over them (themes; the
+-- theme default has none), the panel's background as solid as opacity says.
+function M.colours(settings)
+  local out = {}
+  for k, v in pairs(settings.colors) do out[k] = v end
+  for k, v in pairs((settings.themes or {})[settings.theme] or {}) do out[k] = v end
+  local s = out.surface
+  out.surface = { R = s.R, G = s.G, B = s.B, A = s.A * (settings.opacity or 1) }
+  return out
+end
+
+-- A setting by its path ("layout.left"): read, and written (the tables on the way are made).
+function M.get(settings, path)
+  local at = settings
+  for key in tostring(path):gmatch('[^.]+') do
+    if type(at) ~= 'table' then return nil end
+    at = at[key]
+  end
+  return at
+end
+function M.set(settings, path, value)
+  local at, last = settings, nil
+  for key in tostring(path):gmatch('[^.]+') do
+    if last then
+      if type(at[last]) ~= 'table' then at[last] = {} end
+      at = at[last]
+    end
+    last = key
+  end
+  at[last] = value
+end
+
+-- What a Settings row changes: { { path, value } } from the settings in use. change is the row's
+-- list of { path, step } (a number moves by step) or { path } (a text takes the next of its limit's
+-- words, the first after the last). Nil when a number would leave its limits: the row then does
+-- nothing, so two that move together (the panel's two sides) never come apart.
+function M.changes(settings, change, limits)
+  local out = {}
+  for _, c in ipairs(change or {}) do
+    local path, step = c[1], c[2]
+    local now, limit = M.get(settings, path), (limits or {})[path]
+    local value
+    if step then
+      value = math.floor(((tonumber(now) or 0) + step) * 1000 + 0.5) / 1000
+    else
+      local at = 0
+      for i, word in ipairs(limit or {}) do if word == now then at = i end end
+      value = (limit or {})[at % #(limit or { 1 }) + 1]
+    end
+    if value == nil or outside(limits, path, value) then return nil end
+    out[#out + 1] = { path, value }
+  end
+  return out
+end
+
+-- The palette's own record of what its Settings rows set, as the Lua file it is read back from:
+-- numbers, texts and tables of them, keys in A to Z order so the file is the same for the same values.
+local function written(value, indent)
+  if type(value) == 'number' then return (string.format('%.4f', value):gsub('0+$', ''):gsub('%.$', '')) end
+  if type(value) == 'string' then return string.format('%q', value) end
+  if type(value) ~= 'table' then return nil end
+  local keys, rows = {}, {}
+  for k in pairs(value) do if type(k) == 'string' and k:match('^[%a_][%w_]*$') then keys[#keys + 1] = k end end
+  table.sort(keys)
+  for _, k in ipairs(keys) do
+    local v = written(value[k], indent .. '  ')
+    if v then rows[#rows + 1] = indent .. '  ' .. k .. ' = ' .. v .. ',\n' end
+  end
+  return '{\n' .. table.concat(rows) .. indent .. '}'
+end
+function M.prefs_text(prefs, note)
+  return '-- ' .. tostring(note) .. '\nreturn ' .. written(type(prefs) == 'table' and prefs or {}, '') .. '\n'
 end
 
 -- A player's file, for the table it returns. It runs with nothing to call (no libraries: it can't open
@@ -105,14 +201,11 @@ function M.load_values(path, limit)
   return t
 end
 
--- How a key's UE4SS name is written in a hint.
-local KEY_WORDS = { RETURN = 'Enter', ESCAPE = 'Esc', TAB = 'Tab', CONTROL = 'Ctrl', ALT = 'Alt', SHIFT = 'Shift',
-  LEFT_ARROW = 'Left', RIGHT_ARROW = 'Right', UP_ARROW = 'Up', DOWN_ARROW = 'Down',
-  PAGE_UP = 'PgUp', PAGE_DOWN = 'PgDn' }
-local function key_word(name) return KEY_WORDS[name] or tostring(name) end
 -- A hint's keys, from the settings in use: each {name} in template is that setting's key (for a table
--- of keys and steps, its keys from the lowest step up), or a value of that name in values.
+-- of keys and steps, its keys from the lowest step up), or a value of that name in values. A key is
+-- written as settings.key_words has it (RETURN: Enter), else by its UE4SS name.
 function M.hint(template, settings, values)
+  local function key_word(name) return (settings.key_words or {})[name] or tostring(name) end
   return (tostring(template):gsub('{([%w_]+)}', function(k)
     local v = (values or {})[k]
     if v == nil then v = settings[k] end

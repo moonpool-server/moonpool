@@ -33,6 +33,7 @@ The first press in a session shows the panel's frame while it reads the game's i
 | Macros | the game's own macros |
 | Mine | rows you add yourself (below) |
 | Recent | lines you ran, with Undo where one is known |
+| Settings | rows that change the panel itself (below); nothing on this tab is sent to the game |
 
 | Key | Does |
 |---|---|
@@ -44,17 +45,41 @@ The first press in a session shows the panel's frame while it reads the game's i
 | Tab | puts the exact line in the search field to change first |
 | Ctrl+Left, Ctrl+Right | Give, Spawn or Equip |
 | Ctrl+Up, Ctrl+Down | who an item is for: you, another player, everyone (needs a Moonpool server, below) |
-| Alt+1 to Alt+7 | the tabs on screen, counted from the left |
+| Alt+1 to Alt+8 | the tabs on screen, counted from the left |
 | F1 | all key hints |
 | Esc, F2 | close |
 
 ## Changing it
 
+What is chosen is marked in its text as well as by colour: `> ` before the row, `[ ]` around the tab, the action and who it's for (`marks`).
+
+### From the Settings tab
+
+Enter on a row changes it at once and keeps it for the next start.
+
+| Row | Changes | Goes from, to |
+|---|---|---|
+| Text larger, Text smaller | text and spacing (`scale`) | 0.75 to 2, in steps of 0.25 |
+| Next theme | colours (`theme`): default, high contrast, light | |
+| Panel left, right, up, down | where the panel sits (`layout`) | |
+| Panel wider, narrower | its width (`layout`) | |
+| More see-through, Less see-through | the panel's background (`opacity`) | 0.5 to 1 |
+| Read my files again | reads the two files below without a restart | keys and tabs still wait for a restart |
+| Clear recent lines | empties the Recent tab | |
+| Shipped settings | undoes what these rows set | your own settings file is left alone |
+
+The rows keep their values in `console-prefs.lua`. A setting your own settings file names wins over the row, and the row says so.
+
+### From your own files
+
 - `Scripts/config.lua` holds every setting: keys, tabs, colours, sizes, words.
-- Your own changes go in `%LOCALAPPDATA%\Moonpool\console-settings.lua`, a file that returns only the keys to change, for example `return { key = 'F3' }`.
-- Your own rows go in `%LOCALAPPDATA%\Moonpool\console-commands.lua`, for example `return { { name = 'Daylight', line = 'DayOnly 1' } }`.
+- Your files are kept in `%LOCALAPPDATA%\Moonpool` when that folder exists (the Moonpool launcher makes it), else in the mod's own folder, `ue4ss/Mods/MoonpoolConsole`. `UE4SS.log` says which: `your own files are read from ...`.
+- Your own changes go in `console-settings.lua` there, a file that returns only the keys to change, for example `return { key = 'F3' }`.
+- Your own rows go in `console-commands.lua`, for example `return { { name = 'Daylight', line = 'DayOnly 1' } }`.
 - Both run as Lua with no libraries, so they can't open files or run programs, and each is stopped after a million steps of Lua (`own_steps`). One built-in call that is slow by itself, such as repeating a string a billion times, is not stopped.
-- A mistake in either file shows in the panel when it opens and in `UE4SS.log`, with the file's name and line: Lua that doesn't compile, a name that isn't a setting, a value of another type than the setting's. Where one value is wrong, the file's other settings still apply. A change takes a game restart.
+- A mistake in either file shows in the panel when it opens and in `UE4SS.log`, with the file's name and line: Lua that doesn't compile, a name that isn't a setting, a value of another type than the setting's, a number outside its limits (`limits`). Where one value is wrong, the file's other settings still apply.
+- A change to the keys or the tabs takes a game restart. Anything else: restart, or Read my files again.
+- Every word the panel shows is a setting (`text`, `words`, `kinds`, `key_words`, the tab and row labels), so your settings file can put them in another language. No translation ships with the mod. The names of items and commands are the game's.
 
 ## On a Moonpool server
 

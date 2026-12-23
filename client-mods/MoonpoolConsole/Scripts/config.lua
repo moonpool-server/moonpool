@@ -52,6 +52,15 @@ return {
   read_ms = 100,
   -- Where the palette sits, as shares of the screen: from left to right, hanging from top.
   layout = { left = 0.33, right = 0.67, top = 0.16 },
+  -- Text and spacing are multiplied by scale. theme picks the colours (themes, below). opacity is how
+  -- solid the panel's background is.
+  scale = 1,
+  theme = 'default',
+  opacity = 1,
+  -- What each of those may be: lowest and highest for a number, the words for a text. A value outside
+  -- them, in a player's file too, is left out and said in the palette.
+  limits = { scale = { 0.75, 2 }, opacity = { 0.5, 1 }, theme = { 'default', 'contrast', 'light' },
+    ['layout.left'] = { 0, 0.45 }, ['layout.right'] = { 0.55, 1 }, ['layout.top'] = { 0, 0.6 } },
   -- The results scroll in a list at most list_height tall (screen units before scaling); at most
   -- max_rows of them are kept, the best first. answer_lines: lines of a server answer shown.
   list_height = 420,
@@ -61,7 +70,7 @@ return {
   colors = {
     surface = { R = 0.012, G = 0.035, B = 0.07, A = 1.0 },
     field = { R = 0.005, G = 0.02, B = 0.045, A = 1.0 },
-    chosen = { R = 0.02, G = 0.32, B = 0.42, A = 1.0 },
+    chosen = { R = 0.012, G = 0.2, B = 0.27, A = 1.0 },
     row = { R = 0, G = 0, B = 0, A = 0 },
     text = { R = 0.92, G = 0.97, B = 1.0, A = 1.0 },
     muted = { R = 0.55, G = 0.68, B = 0.78, A = 1.0 },
@@ -69,14 +78,60 @@ return {
     accent = { R = 0.35, G = 0.85, B = 0.95, A = 1.0 },
     amber = { R = 1.0, G = 0.75, B = 0.3, A = 1.0 },
     failed = { R = 1.0, G = 0.45, B = 0.4, A = 1.0 },
-    key = { R = 0.05, G = 0.16, B = 0.24, A = 1.0 },
+    key = { R = 0.03, G = 0.1, B = 0.16, A = 1.0 },
   },
+  -- The other themes: each colour it names takes the place of the one above.
+  themes = {
+    contrast = {
+      surface = { R = 0, G = 0, B = 0, A = 1.0 }, field = { R = 0.03, G = 0.03, B = 0.03, A = 1.0 },
+      chosen = { R = 0, G = 0.05, B = 0.5, A = 1.0 }, text = { R = 1, G = 1, B = 1, A = 1.0 },
+      muted = { R = 0.8, G = 0.8, B = 0.8, A = 1.0 }, dim = { R = 0.7, G = 0.7, B = 0.7, A = 1.0 },
+      accent = { R = 1, G = 1, B = 0.2, A = 1.0 }, amber = { R = 1, G = 0.8, B = 0.1, A = 1.0 },
+      failed = { R = 1, G = 0.55, B = 0.5, A = 1.0 }, key = { R = 0.05, G = 0.05, B = 0.05, A = 1.0 },
+    },
+    light = {
+      surface = { R = 0.9, G = 0.92, B = 0.95, A = 1.0 }, field = { R = 1, G = 1, B = 1, A = 1.0 },
+      chosen = { R = 0.55, G = 0.75, B = 0.9, A = 1.0 }, text = { R = 0.01, G = 0.02, B = 0.04, A = 1.0 },
+      muted = { R = 0.1, G = 0.13, B = 0.17, A = 1.0 }, dim = { R = 0.12, G = 0.15, B = 0.18, A = 1.0 },
+      accent = { R = 0, G = 0.12, B = 0.3, A = 1.0 }, amber = { R = 0.3, G = 0.1, B = 0, A = 1.0 },
+      failed = { R = 0.45, G = 0, B = 0, A = 1.0 }, key = { R = 0.75, G = 0.8, B = 0.86, A = 1.0 },
+    },
+  },
+  -- What is chosen is marked in its text too, so colour is not the only sign of it: the row, the tab,
+  -- the action, who it is for. {label} is the text as it is otherwise.
+  marks = { row = '> {label}', tab = '[{label}]', action = '[{label}]', target = '[{label}]' },
   sizes = { title = 18, field = 22, row = 19, detail = 13, small = 14 },
   padding = 14,
   -- The tabs, in order: a label and the kind of row it shows (nil: all).
   tabs = { { label = 'All' }, { label = 'Items', kind = 'item' }, { label = 'Server', kind = 'server' },
     { label = 'Game', kind = 'command' }, { label = 'Macros', kind = 'macro' },
-    { label = 'Mine', kind = 'own' }, { label = 'Recent', kind = 'recent' } },
+    { label = 'Mine', kind = 'own' }, { label = 'Recent', kind = 'recent' },
+    { label = 'Settings', kind = 'setting' } },
+  -- The Settings rows. change: the settings a row moves, { path, step } each (a text with no step
+  -- takes the next of its words in limits); what they set is kept in own_prefs and applies at once.
+  -- act: one of the things the palette does itself. Nothing here is sent to the game.
+  settings = {
+    { name = 'Text larger', detail = 'text and spacing', change = { { 'scale', 0.25 } } },
+    { name = 'Text smaller', detail = 'text and spacing', change = { { 'scale', -0.25 } } },
+    { name = 'Next theme', detail = 'default, high contrast, light', change = { { 'theme' } } },
+    { name = 'Panel left', detail = 'position', change = { { 'layout.left', -0.03 }, { 'layout.right', -0.03 } } },
+    { name = 'Panel right', detail = 'position', change = { { 'layout.left', 0.03 }, { 'layout.right', 0.03 } } },
+    { name = 'Panel up', detail = 'position', change = { { 'layout.top', -0.04 } } },
+    { name = 'Panel down', detail = 'position', change = { { 'layout.top', 0.04 } } },
+    { name = 'Panel wider', detail = 'size', change = { { 'layout.left', -0.03 }, { 'layout.right', 0.03 } } },
+    { name = 'Panel narrower', detail = 'size', change = { { 'layout.left', 0.03 }, { 'layout.right', -0.03 } } },
+    { name = 'More see-through', detail = 'background', change = { { 'opacity', -0.1 } } },
+    { name = 'Less see-through', detail = 'background', change = { { 'opacity', 0.1 } } },
+    { name = 'Read my files again', detail = 'console-settings.lua and console-commands.lua', act = 'read_again' },
+    { name = 'Clear recent lines', detail = 'the Recent tab', act = 'clear_recent' },
+    { name = 'Shipped settings', detail = 'undoes what these rows set', act = 'shipped' },
+  },
+  -- Settings that are used once, when the game starts (the keys) or when the palette is built: a
+  -- change to one in a player's file waits for the next start of the game.
+  fixed = { 'key', 'back_key', 'nav', 'run_key', 'edit_key', 'action_keys', 'target_keys', 'action_modifier',
+    'page_keys', 'click_key', 'tab_number_keys', 'tab_number_modifier', 'keys_key', 'answers', 'tabs', 'hints',
+    'max_rows', 'max_targets', 'game', 'ue4ss', 'home', 'write_test', 'own_prefs', 'own_settings', 'fixed',
+    'limits', 'trace', 'words', 'kinds' },
   -- The game's macros come from its own Macro list (game.lists.macro), run here by that list's own
   -- command, which sends their lines to the server one by one; the server checks each. This list is
   -- used only when the game's cannot be read.
@@ -142,7 +197,16 @@ return {
   everyone_word = 'all',
   -- A line for everyone goes on a second Enter within confirm_s seconds.
   confirm_s = 5,
-  -- Words the palette shows.
+  -- Words the palette shows: on a row's actions (words), for a game command's parameters by their
+  -- kind in the game (kinds; another kind shows by its own name), for keys in the hints (key_words;
+  -- another key shows by its UE4SS name), and the rest (text). The game's own names, an item's or a
+  -- command's, are the game's.
+  words = { run = 'Run', undo = 'Undo', change = 'Change' },
+  kinds = { StrProperty = 'text', NameProperty = 'name', TextProperty = 'text', IntProperty = 'number',
+    FloatProperty = 'number', DoubleProperty = 'number', BoolProperty = '0 or 1' },
+  key_words = { RETURN = 'Enter', ESCAPE = 'Esc', TAB = 'Tab', CONTROL = 'Ctrl', ALT = 'Alt', SHIFT = 'Shift',
+    LEFT_ARROW = 'Left', RIGHT_ARROW = 'Right', UP_ARROW = 'Up', DOWN_ARROW = 'Down',
+    PAGE_UP = 'PgUp', PAGE_DOWN = 'PgDn' },
   text = {
     title = 'MOONPOOL',
     preview = 'Enter sends: {line}',
@@ -165,18 +229,35 @@ return {
     needs = 'Needs {arg}: Enter puts the line in the search to finish',
     missing = '{arg} is needed: type it and press Enter',
     reading = "Reading the game's items and commands…",
+    setting_now = 'Enter changes it. Now: {value}',
+    setting_held = 'Now: {value}, set in {file}: change it there',
+    setting_set = '{name}: now {value}',
+    setting_edge = 'It is as far as it goes',
+    not_kept = 'Changed, but {file} could not be written: it will not last',
+    read_again = 'Read again',
+    read_waits = 'Read again. A change to the keys or the tabs waits for the next start of the game',
+    cleared = 'Recent lines cleared',
+    shipped = 'Back to the shipped settings',
+    prefs_note = 'Written by the Settings tab of Moonpool Console. Your own changes go in console-settings.lua.',
     problems = 'Not read (fix the file and restart the game):',
     looking = 'Looking at {name}, {x} {y} {z} m',
     game_detail = "the game's command",
     recent_detail = 'run before',
   },
-  -- The lines run from the palette, newest first (at most keep), in file under %LOCALAPPDATA%: the
-  -- launcher's folder, which an uninstall removes.
-  history = { file = '\\Moonpool\\console-recent.txt', keep = 50 },
+  -- Where the files below are kept: home under %LOCALAPPDATA% (the launcher's folder, which its
+  -- uninstall removes) when that folder is there, else this mod's own folder. write_test: the file
+  -- made and removed to find out.
+  home = '\\Moonpool',
+  write_test = '\\console-write-test.tmp',
+  -- The lines run from the palette, newest first (at most keep).
+  history = { file = '\\console-recent.txt', keep = 50 },
+  -- What the Settings rows set: written by the palette, read like a player's own settings but before
+  -- them, so the player's file wins.
+  own_prefs = '\\console-prefs.lua',
   -- A player's own changes to any setting here, if that file exists: a Lua file that returns a table
   -- with only the keys to change, e.g. return { key = 'F3', layout = { top = 0.1 } }. A name that is
   -- not a setting, or a value of another type than the one here, is left out and said in the palette.
-  own_settings = '\\Moonpool\\console-settings.lua',
+  own_settings = '\\console-settings.lua',
   -- A player's own rows, if that file exists: a Lua file run with no libraries that returns a list of
   -- rows shaped like the built-in ones (catalog.lua, own), shown under Mine and in every search, e.g.
   --   return { { name = 'Daylight', line = 'DayOnly 1' },
@@ -185,7 +266,7 @@ return {
   --                   { label = 'Stop', line = 'UnfreezeTime' } } } }
   -- Rows for everyone on a server belong in the server's console.json instead: its commands reach this
   -- palette through host-commands.lua.
-  own_commands = '\\Moonpool\\console-commands.lua',
+  own_commands = '\\console-commands.lua',
   -- Each of these files is stopped after own_steps steps of Lua, so one that never finishes ends.
   own_steps = 1000000,
   -- The server's commands, written into this mod by the server when it publishes it, in the form
@@ -210,6 +291,7 @@ return {
     tag = '[MoonpoolConsole] ',
     ready = '{key} shows and closes the admin palette',
     version = 'version {version}',
+    files = 'your own files are read from {folder}',
     no_ue4ss = 'this UE4SS has no {what}, so the palette is off; UE4SS {since} or newer has it',
     bad_key = 'config.lua names a key UE4SS does not know: {key}',
     failed = '{what} failed {tries} times: {error}',
