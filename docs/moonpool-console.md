@@ -44,6 +44,9 @@ The first press in a session shows the panel's frame while it reads the game's i
 | Up, Down, PgUp, PgDn, or a click on a row | move the choice (the mouse wheel scrolls the list) |
 | Up on the first row, nothing typed | puts the last line you ran in the search field |
 | A double click on a row or an action | sends it, as Enter does |
+| A click on a tab | shows it, with the search empty |
+| A click on **How many** (1, 5, 10, 25, 100) | sets the count for an item; a number you type wins. The amounts are `amounts` in `config.lua` |
+| A click on **Who for** | picks the player (needs a Moonpool server, below) |
 | Enter | does what the line under the list says: sends the chosen action, or the line as typed |
 | Tab | puts the exact line in the search field to change first |
 | Ctrl+Left, Ctrl+Right | the row's actions: Give, Spawn or Equip for an item, and Pin (Unpin on a pinned row) on every row. Enter on Pin sends nothing |
@@ -93,6 +96,7 @@ The rows keep their values in `console-prefs.lua`. A setting your own settings f
 
 | Not there | Why |
 |---|---|
+| A command's own values by mouse | A row, its action, the amount and the player can all be clicked. A command that takes a value of its own (`Slomo 0.5`) still needs the value typed. |
 | Controller | UE4SS gives a mod keyboard and mouse keys only. Steam Input can send a keyboard key from a controller button, so F2, Enter, Esc and the arrows can be put on buttons there; that isn't tested here. |
 | Reading the panel aloud | The game has no screen reader support for a mod to use, and this mod doesn't start other programs. |
 | Descriptions of the game's commands | The game ships none. The panel shows each command's name and parameters as the game has them. |
@@ -111,11 +115,11 @@ A Moonpool server publishes this mod to its players with its own command list wr
 - a Server tab with the server's console commands;
 - the server's answer to a command, shown in the panel;
 - items for another player or everyone, run as them by the server. A line for everyone goes on a second Enter within 5 seconds (`confirm_s`).
-- `@` and the start of a player's name in the search picks who it's for (`gold 5 @jo`). The For line has 8 places (`max_targets`); with more players it counts the ones it leaves out, and `@name` still reaches them. A start no player has, or that two share, sends nothing and says so.
+- `@` and the start of a player's name in the search picks who it's for (`gold 5 @jo`). The Who for line wraps and has 18 places (`max_targets`), so each player can be clicked; with more players it counts the ones it leaves out, and `@name` still reaches them. A start no player has, or that two share, sends nothing and says so.
 
 What runs where:
 - **Checked by the server.** Every line that reaches a Moonpool server: game cheats, the lines a macro sends, server commands. Its cheat gate drops each one from anyone who isn't one of its admins ([docs/admin.md](admin.md)).
 - **Not checked by the server.** A row of your own marked `local_run`, which runs in the game's console on your PC only.
 - **The command list.** The server's `host-commands.lua` runs as Lua with no libraries, like your own files. The server sends the whole mod, so this file doesn't widen what a server can put on your PC.
 
-Without a Moonpool server the Server tab and the "For" line stay hidden.
+Without a Moonpool server the Server tab and the Who for line stay hidden.

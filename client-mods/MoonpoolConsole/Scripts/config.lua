@@ -134,7 +134,7 @@ return {
   -- change to one in a player's file waits for the next start of the game.
   fixed = { 'key', 'back_key', 'nav', 'run_key', 'edit_key', 'action_keys', 'target_keys', 'action_modifier',
     'page_keys', 'click_key', 'tab_number_keys', 'tab_number_modifier', 'keys_key', 'answers', 'tabs', 'hints',
-    'max_rows', 'max_targets', 'max_actions', 'pins', 'history', 'game', 'ue4ss', 'home', 'write_test',
+    'max_rows', 'max_targets', 'amounts', 'max_actions', 'pins', 'history', 'game', 'ue4ss', 'home', 'write_test',
     'own_prefs', 'own_settings', 'fixed',
     'limits', 'trace', 'words', 'kinds' },
   -- The game's macros come from its own Macro list (game.lists.macro), run here by that list's own
@@ -196,12 +196,14 @@ return {
     { label = 'Page', key = '{page_keys}' }, { label = 'Close', key = '{back_key}', core = true },
     { label = 'Keys', key = '{keys_key}', core = true } },
   -- Who an item, or a server command marked per_player (heal), is for: the player, another player in
-  -- the game, or everyone. The For line has max_targets places; with more players it says how many it
+  -- the game, or everyone. The For line wraps and has max_targets places; with more players it says how many it
   -- leaves out, and @ with the start of a name in the search picks any of them ("gold 5 @jo"). For
   -- someone else the chosen action's own line is run as them by the server's console (for_others:
   -- {word}, {who}, {line}), so Spawn spawns at each one's own place. everyone_word is the server's
   -- word for all players.
-  max_targets = 8,
+  max_targets = 18,
+  -- The amounts an item's amount line offers to click; any other number is typed (gold 37).
+  amounts = { 1, 5, 10, 25, 100 },
   for_others = '{word} @{who} {line}',
   everyone_word = 'all',
   -- A line for everyone goes on a second Enter within confirm_s seconds.
@@ -221,8 +223,8 @@ return {
     preview = 'Enter sends: {line}',
     tag_on = '    · on now',
     tag_off = '    · not on now',
-    count_hint = '    · for more, type {example}',
-    for_label = 'For:',
+    for_label = 'Who for:',
+    amount_label = 'How many:',
     me = 'Me',
     everyone = 'Everyone',
     more_targets = '+{count} more: type @name',

@@ -558,17 +558,30 @@ local function build_ui(w)
   end
   add(col, acts, margin(0, 8, 0, 0))
   -- Who an item is for: the player, each other player in the game's own player list, everyone.
-  local for_row = make(tree, G.horizontal)
+  -- It wraps, so every player has a place to click.
+  local for_row = make(tree, G.wrap_box)
   u.for_row, u.targets, u.target_areas = for_row, {}, {}
   local for_label = text_block(tree, 'small', 'muted')
   set_text(for_label, CFG.text.for_label)
-  add(for_row, for_label, margin(0, 3, 8, 0), true)
+  add(for_row, for_label, margin(0, 3, 8, 0), 'wrap')
   for i = 1, CFG.max_targets do
     u.targets[i] = text_block(tree, 'small', 'muted')
     u.target_areas[i] = hit_area(u.targets[i], margin(6, 2))
-    add(for_row, u.target_areas[i], margin(0, 0, 6, 0), true)
+    add(for_row, u.target_areas[i], margin(0, 0, 6, 2), 'wrap')
   end
   add(col, for_row, margin(0, 6, 0, 0))
+  -- How many of an item: a click picks one of the amounts in the settings; a number typed wins.
+  local amount_row = make(tree, G.wrap_box)
+  u.amount_row, u.amounts, u.amount_areas = amount_row, {}, {}
+  local amount_label = text_block(tree, 'small', 'muted')
+  set_text(amount_label, CFG.text.amount_label)
+  add(amount_row, amount_label, margin(0, 3, 8, 0), 'wrap')
+  for i = 1, #CFG.amounts do
+    u.amounts[i] = text_block(tree, 'small', 'muted')
+    u.amount_areas[i] = hit_area(u.amounts[i], margin(6, 2))
+    add(amount_row, u.amount_areas[i], margin(0, 0, 6, 2), 'wrap')
+  end
+  add(col, amount_row, margin(0, 4, 0, 0))
   u.preview = text_block(tree, 'small', 'muted')
   ucall(u.preview, G.set_wrap, true)  -- a long line goes onto a second one, not past the frame
   add(col, u.preview, margin(0, 4, 0, 0))
@@ -658,6 +671,7 @@ local nobody  -- what is wrong with a name typed after @ (no player, or several)
 local empty_tab = {}  -- tabs with nothing in them, not shown
 local targets, target = {}, 1  -- who an item is for: { label, who } each, who nil for the player
 local target_slots = {}        -- the ones the For line shows now (catalog.target_slots)
+local amount                   -- how many of an item, picked on the amount line; nil until one is
 -- The players now in the game, from its own player list (this player first, as "me"), then everyone.
 local function read_targets(pc)
   local out, mine = { { label = CFG.text.me } }, nil
@@ -685,10 +699,12 @@ end
 local function pending(clicked)
   local e = found[chosen]
   local wanted, count = route.count((route.who(query or '', WORD)))
+  local typed_count = count
+  if e and e.kind == 'item' then count = count or amount end
   return catalog.pending({ text = query or '', search = wanted, count = count, entry = e, nobody = nobody,
     action = e and (e.actions[action] or e.actions[1]), clicked = clicked, game = game_commands(), word = WORD,
     host = host, who = targets[target] and targets[target].who, everyone = CFG.everyone_word,
-    for_others = CFG.for_others, typed = typed }), count
+    for_others = CFG.for_others, typed = typed }), count, typed_count
 end
 local function chosen_entry() return found[chosen] end
 -- The value a Settings row shows: the setting's own, and where it comes from when the player's
@@ -758,7 +774,18 @@ local function mark()
       ucall(ui.target_areas[i], G.set_brush_color, slot.index == target and C.chosen or C.row)
     end
   end
-  local p, count = pending()
+  local p, _, typed_count = pending()
+  -- The amounts: for an item's own actions (not Pin). A typed number is the one in use, marked or not.
+  local act_now = e and (e.actions[action] or e.actions[1])
+  local has_amounts = e ~= nil and e.kind == 'item' and not (act_now and act_now.pin)
+  local amount_now = typed_count or amount or 1
+  ucall(ui.amount_row, G.set_visibility, has_amounts and G.shown or G.collapsed)
+  for i, t in ipairs(ui.amounts) do
+    local on = tostring(CFG.amounts[i]) == tostring(amount_now)
+    set_text(t, label('target', tostring(CFG.amounts[i]), on))
+    set_color(t, on and C.text or C.muted)
+    ucall(ui.amount_areas[i], G.set_brush_color, on and C.chosen or C.row)
+  end
   local said = ''
   if p and p.nobody then
     said = p.nobody
@@ -775,10 +802,6 @@ local function mark()
     local tag = catalog.tag_of(p.line, CFG.tag_lines)
     local on = tag and tag_on(tag)
     if on ~= nil and tag then said = said .. route.fill(on and CFG.text.tag_on or CFG.text.tag_off, { tag = tag }) end
-    if not p.typed and e.kind == 'item' and not count then
-      local name = (query or ''):match('^%s*(.-)%s*$')
-      said = said .. route.fill(CFG.text.count_hint, { example = (name ~= '' and name or e.name:lower()) .. ' 10' })
-    end
   end
   set_text(ui.preview, said)
 end
@@ -1121,7 +1144,8 @@ end
 -- True when something was under the mouse.
 local function click_at_mouse()
   for i, area in ipairs(ui.tab_areas) do
-    if hovered(area) then tab = i; query = nil; return true end
+    -- The search starts empty on the tab clicked, so the mouse alone gets from one list to another.
+    if hovered(area) then tab = i; set_box(''); query = nil; return true end
   end
   for i, r in ipairs(ui.rows) do
     if found[i] and hovered(r.frame) then
@@ -1137,6 +1161,9 @@ local function click_at_mouse()
       if slot.index then target = slot.index; mark() end
       return true
     end
+  end
+  for i, area in ipairs(ui.amount_areas) do
+    if hovered(area) then amount = CFG.amounts[i]; mark(); return true end
   end
   local e = chosen_entry()
   for i, area in ipairs(ui.act_areas) do
@@ -1263,7 +1290,7 @@ function toggle()
   if want then
     set_box('')
     query = nil
-    targets, target = read_targets(pc), 1
+    targets, target, amount = read_targets(pc), 1, nil
     show_hints()
     -- What was wrong with the player's own files, when something was; else what the player looks at.
     local wrong = {}
