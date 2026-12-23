@@ -74,18 +74,31 @@ return {
   max_rows = 60,
   answer_lines = 4,
   -- Colours (R, G, B, A from 0 to 1) and text sizes.
+  -- The default theme uses the colours of the game's own menus: cyan titles, white text, orange for
+  -- what is chosen, dark panels with a faint cyan edge.
   colors = {
-    surface = { R = 0.012, G = 0.035, B = 0.07, A = 1.0 },
-    field = { R = 0.005, G = 0.02, B = 0.045, A = 1.0 },
-    chosen = { R = 0.012, G = 0.2, B = 0.27, A = 1.0 },
+    surface = { R = 0.004, G = 0.03, B = 0.045, A = 1.0 },
+    field = { R = 0.0, G = 0.012, B = 0.02, A = 1.0 },
+    chosen = { R = 0.45, G = 0.1, B = 0.01, A = 1.0 },
     row = { R = 0, G = 0, B = 0, A = 0 },
-    text = { R = 0.92, G = 0.97, B = 1.0, A = 1.0 },
-    muted = { R = 0.55, G = 0.68, B = 0.78, A = 1.0 },
-    dim = { R = 0.38, G = 0.48, B = 0.56, A = 1.0 },
-    accent = { R = 0.35, G = 0.85, B = 0.95, A = 1.0 },
-    amber = { R = 1.0, G = 0.75, B = 0.3, A = 1.0 },
-    failed = { R = 1.0, G = 0.45, B = 0.4, A = 1.0 },
-    key = { R = 0.03, G = 0.1, B = 0.16, A = 1.0 },
+    text = { R = 0.93, G = 0.991, B = 1.0, A = 1.0 },
+    muted = { R = 0.546, G = 0.905, B = 1.0, A = 1.0 },
+    dim = { R = 0.4, G = 0.62, B = 0.7, A = 1.0 },
+    accent = { R = 0.287, G = 0.863, B = 0.982, A = 1.0 },
+    amber = { R = 1.0, G = 0.558, B = 0.216, A = 1.0 },
+    failed = { R = 1.0, G = 0.3, B = 0.25, A = 1.0 },
+    key = { R = 0.02, G = 0.1, B = 0.14, A = 1.0 },
+    edge = { R = 0.287, G = 0.863, B = 0.982, A = 0.35 },
+  },
+  -- Which of the game's fonts (game.fonts) each text size is set in.
+  faces = { title = 'heading', row = 'heading', small = 'heading', field = 'body', detail = 'body' },
+  -- How the panel and its parts are drawn: a corner radius (screen units before scaling), and for an
+  -- outline its colour and width.
+  shapes = {
+    frame = { radius = 16, outline = 'edge', width = 1.5 },
+    field = { radius = 8, outline = 'edge', width = 1 },
+    row = { radius = 8 },
+    chip = { radius = 6 },
   },
   -- The other themes: each colour it names takes the place of the one above.
   themes = {
@@ -95,6 +108,7 @@ return {
       muted = { R = 0.8, G = 0.8, B = 0.8, A = 1.0 }, dim = { R = 0.7, G = 0.7, B = 0.7, A = 1.0 },
       accent = { R = 1, G = 1, B = 0.2, A = 1.0 }, amber = { R = 1, G = 0.8, B = 0.1, A = 1.0 },
       failed = { R = 1, G = 0.55, B = 0.5, A = 1.0 }, key = { R = 0.05, G = 0.05, B = 0.05, A = 1.0 },
+      edge = { R = 1, G = 1, B = 1, A = 1.0 },
     },
     light = {
       surface = { R = 0.9, G = 0.92, B = 0.95, A = 1.0 }, field = { R = 1, G = 1, B = 1, A = 1.0 },
@@ -102,6 +116,7 @@ return {
       muted = { R = 0.1, G = 0.13, B = 0.17, A = 1.0 }, dim = { R = 0.12, G = 0.15, B = 0.18, A = 1.0 },
       accent = { R = 0, G = 0.12, B = 0.3, A = 1.0 }, amber = { R = 0.3, G = 0.1, B = 0, A = 1.0 },
       failed = { R = 0.45, G = 0, B = 0, A = 1.0 }, key = { R = 0.75, G = 0.8, B = 0.86, A = 1.0 },
+      edge = { R = 0.01, G = 0.02, B = 0.04, A = 1.0 },
     },
   },
   -- What is chosen is marked in its text too, so colour is not the only sign of it: the row, the tab,
@@ -358,7 +373,18 @@ return {
     -- in its place, so the game's own menu handling (focus, Esc, input) still applies.
     panel = '/Game/Blueprints/UI/Cheat/WBP_CheatInput.WBP_CheatInput_C',
     panel_class = 'WBP_CheatInput_C',
-    font_from = 'Input',                -- the label whose font the palette's text uses
+    font_from = 'Input',                -- the label whose font is used when the game's fonts are not found
+    -- The fonts of the game's menus: headings and buttons, and running text.
+    fonts = {
+      heading = '/Game/Fonts/Fonts_New/BeauSans/PFBEAUSANSPRO-SEMIBOLD_Font.PFBEAUSANSPRO-SEMIBOLD_Font',
+      body = '/Game/Fonts/Fonts_New/Rubik/Rubik-Medium_Font.Rubik-Medium_Font',
+    },
+    typeface = 'Default',
+    border_brush = 'Background',
+    set_brush = '/Script/UMG.Border:SetBrush',
+    rounded_box = 4,                    -- ESlateBrushDrawType::RoundedBox
+    fixed_radius = 0,                   -- ESlateBrushRoundingType::FixedRadius
+    clear = { R = 0, G = 0, B = 0, A = 0 },
     controller = 'SN2PlayerController', -- the player in the world; the menus have a controller of their own
     server_cheat = 'SN2PlayerController:ServerCheat', -- named when sending a line fails
     template_prefix = 'Default__',      -- a class's own template object, never a live one

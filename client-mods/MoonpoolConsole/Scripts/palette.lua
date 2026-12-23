@@ -403,9 +403,14 @@ local function make(tree, path)
   local w = StaticConstructObject(cls, tree)
   if valid(w) then return w end
 end
+-- The game's own menu fonts, found once when the palette is built (faces, by the names in
+-- CFG.faces); a size whose font is not loaded keeps the cheat panel's font.
+local faces = {}
 local function sized(size)
-  return { FontObject = font.FontObject, TypefaceFontName = font.TypefaceFontName,
-    Size = math.floor(CFG.sizes[size] * CFG.scale + 0.5) }
+  local face = faces[CFG.faces[size]]
+  local points = math.floor(CFG.sizes[size] * CFG.scale + 0.5)
+  if face then return { FontObject = face.object, TypefaceFontName = face.typeface, Size = points } end
+  return { FontObject = font.FontObject, TypefaceFontName = font.TypefaceFontName, Size = points }
 end
 local function set_color(t, color)
   if valid(t) then ucall(t, G.set_text_color, { SpecifiedColor = color, ColorUseRule = 0 }) end
@@ -421,6 +426,22 @@ end
 local function brush(border, color)
   ucall(border, G.set_brush_color, C[color])
   styled.brushes[#styled.brushes + 1] = { border, color }
+end
+-- A border drawn as the game draws its panels: a rounded box, with an outline when the shape has one.
+local function rounded(border, shape)
+  local s = CFG.shapes[shape]
+  if not (s and valid(border)) then return end
+  pcall(function()
+    local b = border[G.border_brush]
+    local o, r = b.OutlineSettings, s.radius * CFG.scale
+    b.DrawAs = G.rounded_box
+    o.CornerRadii.X, o.CornerRadii.Y, o.CornerRadii.Z, o.CornerRadii.W = r, r, r, r
+    o.RoundingType = G.fixed_radius
+    o.Width = s.width or 0
+    local c, to = s.outline and C[s.outline] or G.clear, o.Color.SpecifiedColor
+    to.R, to.G, to.B, to.A = c.R, c.G, c.B, c.A
+    ucall(border, G.set_brush, b)
+  end)
 end
 local function scaled(m)
   local k = CFG.scale
@@ -475,6 +496,12 @@ local function build_ui(w)
   end
   local label = find(root, G.font_from)
   pcall(function() font = label[G.label_font] end)
+  for name, path in pairs(G.fonts) do
+    pcall(function()
+      local object = StaticFindObject(path)
+      if valid(object) then faces[name] = { object = object, typeface = FName(G.typeface) } end
+    end)
+  end
   for i = 0, (ok and count or 0) - 1 do
     local got, child = ucall(root, G.child_at, i)
     if got and valid(child) then ucall(child, G.set_visibility, G.collapsed) end
@@ -485,6 +512,7 @@ local function build_ui(w)
   local col = make(tree, G.vertical)
   if not (u.frame and col) then return nil end
   brush(u.frame, 'surface')
+  rounded(u.frame, 'frame')
   pad(u.frame, G.set_border_padding, margin(CFG.padding, CFG.padding))
   ucall(u.frame, G.set_content, col)
   local placed, slot = ucall(root, G.add_to_canvas, u.frame)
@@ -508,6 +536,7 @@ local function build_ui(w)
     if not b then return nil end
     ucall(b, G.set_visibility, G.clickable)
     brush(b, 'row')
+    rounded(b, 'chip')
     pad(b, G.set_border_padding, m or margin(0, 0))
     ucall(b, G.set_content, content)
     return b
@@ -528,6 +557,7 @@ local function build_ui(w)
   u.box = make(tree, G.textbox_class)
   if not (field and u.box) then return nil end
   brush(field, 'field')
+  rounded(field, 'field')
   pad(field, G.set_border_padding, margin(10, 6))
   ucall(field, G.set_content, u.box)
   if font then ucall(u.box, G.textbox_font, sized('field')) end
@@ -553,6 +583,7 @@ local function build_ui(w)
     local detail = text_block(tree, 'detail', 'dim')
     if not (row and lines and name and detail) then return nil end
     brush(row, 'row')
+    rounded(row, 'row')
     pad(row, G.set_border_padding, margin(10, 4))
     ucall(row, G.set_content, lines)
     add(lines, name)
@@ -629,6 +660,7 @@ local function build_ui(w)
     set_text(cap, route.hint(h.key, CFG, { tabs = #CFG.tabs }))
     local frame = make(tree, G.border)
     brush(frame, 'key')
+    rounded(frame, 'chip')
     pad(frame, G.set_border_padding, margin(5, 1))
     ucall(frame, G.set_content, cap)
     add(group, frame, margin(0, 1, 4, 0), true)
