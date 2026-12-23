@@ -85,6 +85,16 @@ check(hint.Send == 'Enter, double click' and hint.Close == 'Esc' and hint.Keys =
   'a hint names its key as people say it')
 check(hint['Next line'] == 'Tab' and hint['Change it'] == 'Left Right' and hint['Edit first'] == 'Ctrl+E',
   'Tab walks the lines, the arrows change one, and editing has a chord of its own')
+do
+  local waits = {}
+  for _, name in ipairs(cfg.fixed) do waits[name] = true end
+  for name in pairs(cfg) do
+    if name == 'key' or name == 'nav' or name:find('_keys?$') or name:find('_modifier$') then
+      check(waits[name], 'the key setting ' .. name .. ' is one that waits for a restart, as its key bind does')
+    end
+  end
+  check(waits.caps, 'capitals are set when the panel is built, so that setting waits too')
+end
 check(not (cfg.edit_modifier == 'SHIFT' and cfg.edit_key == 'TAB'),
   "no shipped chord is Shift+Tab, which opens Steam's overlay")
 check(hint.Action == 'Ctrl+Left Right' and hint.For == 'Ctrl+Up Down' and hint.Page == 'PgUp PgDn',
