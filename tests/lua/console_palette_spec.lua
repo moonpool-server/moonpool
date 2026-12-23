@@ -62,7 +62,10 @@ function methods.CallFunction(self, fn, a)
   elseif path == G.set_max_height then rawset(self, 'max_height', a)
   elseif path == G.child_count then return #(rawget(self, 'children') or {})
   elseif path == G.child_at then return rawget(self, 'children')[a + 1]
-  elseif path == G.add_child or path == G.add_to_canvas then return object({ fname = 'Slot' })
+  elseif path == G.set_content then rawset(a, 'inside', self)
+  elseif path == G.add_child then rawset(a, 'inside', self); return object({ fname = 'Slot' })
+  elseif path == G.add_to_canvas then return object({ fname = 'Slot' })
+  elseif path == G.is_hovered then return rawget(self, 'mouse') == true
   elseif path == G.has_focus or path == G.is_published then return true
   elseif path == G.is_hovered or path == G.is_equippable or path == G.is_activated then return false
   end
@@ -100,7 +103,20 @@ local function read(name)
 end
 local function write(name, text) local f = assert(io.open(file(name), 'w')); f:write(text); f:close() end
 
+local game_state = object({ gone = true })  -- the game's player list; nobody else until the spec says so
+-- A Moonpool server's command list, as the server writes it beside the mod: read from a file of the spec's.
+local host_file = os.tmpname()
+do
+  local f = assert(io.open(host_file, 'w'))
+  f:write('return { protocol = ' .. cfg.host_protocol .. ', word = "' .. cfg.word
+    .. '", commands = { heal = { aliases = { "heal" }, per_player = true } } }')
+  f:close()
+end
 local env = setmetatable({
+  io = setmetatable({ open = function(path, mode)
+    if path:sub(-#cfg.host_commands) == cfg.host_commands then path = host_file end
+    return io.open(path, mode)
+  end }, { __index = io }),
   print = function(s) said[#said + 1] = s end,
   os = setmetatable({ getenv = function() return home end }, { __index = os }),
   FText = function(s) return s end,
@@ -113,7 +129,7 @@ local env = setmetatable({
   FindAllOf = function(class)
     return ({ [G.controller] = { player }, [G.item_class] = items })[class] or {}
   end,
-  FindFirstOf = function() return object({ gone = true }) end,
+  FindFirstOf = function() return game_state end,
   FindObjects = function() return functions end,
   ExecuteInGameThreadWithDelay = function(_, fn) timers[#timers + 1] = fn end,
   LoopInGameThreadWithDelay = function(_, fn) loop = fn; return 1 end,
@@ -155,7 +171,7 @@ check(on_screen('Server') and rawget(on_screen('Server'), 'text') == 'Server', '
 
 type_in('axe')
 check(on_screen('> Axe') ~= nil, 'a search finds the item, and the chosen row is marked in its text')
-check(on_screen('Enter sends: Item DA_Axe 1    · for more, type axe 10') ~= nil, 'the preview says what Enter sends')
+check(on_screen('Enter sends: Item DA_Axe 1') ~= nil, 'the preview says what Enter sends')
 enter()
 check(sent[#sent] == 'Item DA_Axe 1' and on_screen('Sent: Item DA_Axe 1') ~= nil, 'Enter sends it, and says so')
 check(read(cfg.history.file) == 'Item DA_Axe 1\n', 'the line is kept in the history')
@@ -164,7 +180,7 @@ type_in('gpld')
 check(on_screen('> Gold') ~= nil and on_screen('no exact match; closest: 1') ~= nil,
   'a search one letter off shows the closest row and says it is not exact')
 
-check(on_screen('[All]') and rawget(widgets(G.wrap_box)[1], 'children') == nil and #widgets(G.wrap_box) == 2,
+check(on_screen('[All]') and rawget(widgets(G.wrap_box)[1], 'children') == nil and #widgets(G.wrap_box) == 4,
   'the tabs sit in a box that wraps, as the key hints do')
 
 type_in('slomo ')
@@ -278,6 +294,100 @@ check(rawget(box(), 'text') == 'resource ' and #sent == before,
 settle()
 check(on_screen('> Coal') ~= nil and on_screen('2 results') ~= nil, "which shows the category's items")
 
+-- The mouse. The game says which border the mouse is over; a click acts on that one.
+local function area_of(text)
+  local o = on_screen(text)
+  while o and not (rawget(o, 'class') == G.border and rawget(o, 'visibility') == G.clickable) do
+    o = rawget(o, 'inside')
+  end
+  return o
+end
+local function click_on(text)
+  local area = assert(area_of(text), 'nothing to click for ' .. text)
+  rawset(area, 'mouse', true)
+  palette.click()
+  settle()
+  rawset(area, 'mouse', nil)
+end
+click_on('All')
+check(on_screen('[All]') ~= nil and on_screen('Items') ~= nil and rawget(box(), 'text') == '',
+  'a click on a tab shows it, with the search empty')
+type_in('resource')
+click_on('Gold')
+before = #sent
+check(on_screen('> Gold') ~= nil and on_screen('Coal') ~= nil and #sent == before,
+  'a click on a row chooses it and sends nothing')
+click_on('Spawn')
+check(on_screen('[Spawn]') ~= nil and #sent == before, 'a click on an action picks it and sends nothing')
+click_on('[Spawn]')
+check(#sent == before + 1 and sent[#sent] == 'Spawn DA_Gold 1', 'a second click on it sends it')
+click_on('> Gold')
+click_on('> Gold')
+check(#sent == before + 2 and sent[#sent]:find('DA_Gold', 1, true) ~= nil, 'two clicks on a row send it')
+click_on('Pin')
+click_on('[Pin]')
+check(#sent == before + 2 and on_screen('* Gold') ~= nil, 'two clicks on Pin pin the row and send nothing')
+type_in('')
+click_on('Settings')
+settle()
+check(on_screen('[Settings]') ~= nil, 'the Settings tab opens by a click')
+local prefs_before = read(cfg.own_prefs)
+click_on('Panel wider')
+click_on('> Panel wider')
+check(read(cfg.own_prefs) ~= prefs_before and #sent == before + 2, 'two clicks on a Settings row change it')
+click_on('Items')
+settle()
+click_on('> Resource')
+click_on('> Resource')
+check(rawget(box(), 'text') == 'resource ' and #sent == before + 2, 'two clicks on a category fill the search')
+palette.click()
+settle()
+check(#sent == before + 2, 'a click on nothing does nothing')
+
+-- How many, and who for, by clicks alone: nothing typed.
+local function others(names)
+  local list = { GetArrayNum = function() return #names end }
+  for i, name in ipairs(names) do list[i] = object({ [G.player_name] = object({ text = name }) }) end
+  rawset(game_state, 'gone', nil)
+  rawset(game_state, G.player_array, list)
+end
+local many = {}
+for i = 1, 9 do many[i] = 'Diver' .. i end
+others(many)
+palette.toggle()
+settle()
+palette.toggle()
+settle()
+click_on('> Resource')
+click_on('> Resource')
+settle()
+check(on_screen(cfg.text.amount_label) ~= nil and on_screen('[1]') ~= nil and on_screen('25') ~= nil,
+  'an item has an amount line, 1 marked')
+click_on('25')
+check(on_screen('[25]') ~= nil and preview_starting('Enter sends: Item DA_Coal 25') ~= nil and #sent == before + 2,
+  'a click on an amount puts it in the line and sends nothing')
+check(on_screen('[' .. cfg.text.me .. ']') ~= nil and on_screen('Diver9') ~= nil
+  and on_screen(cfg.text.everyone) ~= nil, 'every one of nine other players has a place on the For line')
+click_on('Diver9')
+check(preview_starting('Enter sends: ' .. cfg.word .. ' @Diver9 Item DA_Coal 25') ~= nil,
+  'a click on a player makes the line theirs')
+click_on('[Give]')
+click_on('[Give]')
+check(sent[#sent] == cfg.word .. ' @Diver9 Item DA_Coal 25', 'and two clicks on the action send it')
+click_on('Pin')
+check(rawget(rawget(on_screen(cfg.text.amount_label), 'inside'), 'visibility') == G.collapsed,
+  'Pin has no amount line')
+type_in('coal 7')
+check(on_screen('[25]') == nil and preview_starting('Enter sends: ' .. cfg.word .. ' @Diver9 Item DA_Coal 7') ~= nil,
+  'a typed number wins over the amount clicked')
+type_in('')
+click_on('Server')
+settle()
+click_on('Diver2')
+check(on_screen('> heal') ~= nil and preview_starting('Enter sends: ' .. cfg.word .. ' @Diver2 heal') ~= nil
+  and rawget(rawget(on_screen(cfg.text.amount_label), 'inside'), 'visibility') == G.collapsed,
+  "a server command for one player is picked the same way, with no amount line")
+
 palette.toggle()
 settle()
 local shell = widgets(G.panel_class)[1]
@@ -286,5 +396,6 @@ check(not log():find('could not be shown', 1, true) and not log():find(' failed 
   'nothing failed along the way')
 
 for _, name in ipairs(kept) do os.remove(file(name)); os.remove(file(name) .. '.new') end
+os.remove(host_file)
 if failures > 0 then os.exit(1) end
 print('console palette: ok')
