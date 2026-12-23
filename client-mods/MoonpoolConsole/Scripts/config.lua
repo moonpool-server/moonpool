@@ -23,8 +23,9 @@ return {
   back_key = 'ESCAPE',
   nav = { UP_ARROW = -1, DOWN_ARROW = 1 },
   run_key = 'RETURN',
-  edit_key = 'TAB',
-  edit_modifier = 'SHIFT',
+  -- Not Shift+Tab: that is Steam's overlay.
+  edit_key = 'E',
+  edit_modifier = 'CONTROL',
   -- walk_key steps from the list to the lines under it that the chosen row has (its actions, who it is
   -- for, how many) and back to the list; on one of those lines line_keys change it.
   walk_key = 'TAB',

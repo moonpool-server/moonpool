@@ -83,8 +83,10 @@ for _, h in ipairs(cfg.hints) do
 end
 check(hint.Send == 'Enter, double click' and hint.Close == 'Esc' and hint.Keys == 'F1',
   'a hint names its key as people say it')
-check(hint['Next line'] == 'Tab' and hint['Change it'] == 'Left Right' and hint['Edit first'] == 'Shift+Tab',
+check(hint['Next line'] == 'Tab' and hint['Change it'] == 'Left Right' and hint['Edit first'] == 'Ctrl+E',
   'Tab walks the lines, the arrows change one, and editing has a chord of its own')
+check(not (cfg.edit_modifier == 'SHIFT' and cfg.edit_key == 'TAB'),
+  "no shipped chord is Shift+Tab, which opens Steam's overlay")
 check(hint.Action == 'Ctrl+Left Right' and hint.For == 'Ctrl+Up Down' and hint.Page == 'PgUp PgDn',
   'keys that step are named from the step back to the step on')
 check(hint.Tabs == 'Alt 1-5', 'the tabs hint counts the tabs on screen')
