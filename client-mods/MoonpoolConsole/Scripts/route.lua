@@ -58,11 +58,11 @@ end
 -- The pinned rows, as their file holds them: one row's key to a line (item:DA_Gold_ItemType,
 -- game:God, line:slomo 1), in the order they were pinned. An empty line and a key held twice are
 -- skipped.
-function M.pins(text)
+function M.pins(text, max)
   local out, seen = {}, {}
   for key in (tostring(text or '') .. '\n'):gmatch('([^\r\n]*)\r?\n') do
     key = key:match('^%s*(.-)%s*$')
-    if key ~= '' and not seen[key] then
+    if key ~= '' and not seen[key] and #out < (max or math.huge) then
       seen[key] = true
       out[#out + 1] = key
     end
@@ -145,6 +145,17 @@ function M.colours(settings)
   return out
 end
 
+-- Takes a setting out of a table by its path. True when it was there.
+function M.unset(settings, path)
+  local at, last = settings, nil
+  for key in tostring(path):gmatch('[^.]+') do
+    if last then at = type(at) == 'table' and at[last] or nil end
+    last = key
+  end
+  if type(at) ~= 'table' or at[last] == nil then return false end
+  at[last] = nil
+  return true
+end
 -- A setting by its path ("layout.left"): read, and written (the tables on the way are made).
 function M.get(settings, path)
   local at = settings

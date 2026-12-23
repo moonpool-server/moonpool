@@ -45,11 +45,11 @@ The first press in a session shows the panel's frame while it reads the game's i
 | Up on the first row, nothing typed | puts the last line you ran in the search field |
 | A double click on a row or an action | sends it, as Enter does |
 | A click on a tab | shows it, with the search empty |
-| A click on **How many** (1, 5, 10, 25, 100) | sets the count for an item; a number you type wins. The amounts are `amounts` in `config.lua` |
+| A click on **How many** (1, 5, 10, 25, 100) | sets the count for that item (the next item starts at 1 again); a number you type wins. The amounts are `amounts` in `config.lua` |
 | A click on **Who for** | picks the player (needs a Moonpool server, below) |
 | Enter | does what the line under the list says: sends the chosen action, or the line as typed |
 | Tab | puts the exact line in the search field to change first |
-| Ctrl+Left, Ctrl+Right | the row's actions: Give, Spawn or Equip for an item, and Pin (Unpin on a pinned row) on every row. Enter on Pin sends nothing |
+| Ctrl+Left, Ctrl+Right | the row's actions: Give, Spawn or Equip for an item, and Pin (Unpin on a pinned row) on every row but a category or a Settings row. Enter on Pin sends nothing |
 | Ctrl+Up, Ctrl+Down | who an item is for: you, another player, everyone (needs a Moonpool server, below) |
 | Alt+1 to Alt+9 | the tabs on screen, counted from the left |
 | F1 | all key hints |
@@ -87,6 +87,7 @@ The rows keep their values in `console-prefs.lua`. A setting your own settings f
 - Your files are kept in `%LOCALAPPDATA%\Moonpool` when that folder exists (the Moonpool launcher makes it), else in the mod's own folder, `ue4ss/Mods/MoonpoolConsole`. `UE4SS.log` says which: `your own files are read from ...`.
 - Your own changes go in `console-settings.lua` there, a file that returns only the keys to change, for example `return { key = 'F3' }`.
 - Your own rows go in `console-commands.lua`, for example `return { { name = 'Daylight', line = 'DayOnly 1' } }`.
+- Neither can set where the mod keeps its files or the step limit (`locked` in `config.lua`); a line that tries is refused and said at the next opening.
 - Both run as Lua with no libraries, so they can't open files or run programs, and each is stopped after a million steps of Lua (`own_steps`). One built-in call that is slow by itself, such as repeating a string a billion times, is not stopped.
 - A mistake in either file shows in the panel when it opens and in `UE4SS.log`, with the file's name and line: Lua that doesn't compile, a name that isn't a setting, a value of another type than the setting's, a number outside its limits (`limits`). Where one value is wrong, the file's other settings still apply.
 - A change to the keys or the tabs takes a game restart. Anything else: restart, or Read my files again.
@@ -116,6 +117,7 @@ A Moonpool server publishes this mod to its players with its own command list wr
 - the server's answer to a command, shown in the panel;
 - items for another player or everyone, run as them by the server. A line for everyone goes on a second Enter within 5 seconds (`confirm_s`).
 - `@` and the start of a player's name in the search picks who it's for (`gold 5 @jo`). The Who for line wraps and has 18 places (`max_targets`), so each player can be clicked; with more players it counts the ones it leaves out, and `@name` still reaches them. A start no player has, or that two share, sends nothing and says so.
+- The server is told who by the first word of the name. When that word is another player's whole name, or the start of one, nothing is sent and the panel says so.
 
 What runs where:
 - **Checked by the server.** Every line that reaches a Moonpool server: game cheats, the lines a macro sends, server commands. Its cheat gate drops each one from anyone who isn't one of its admins ([docs/admin.md](admin.md)).

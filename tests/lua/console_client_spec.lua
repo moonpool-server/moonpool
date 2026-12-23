@@ -39,9 +39,9 @@ check(cfg.double_click_s > 0 and cfg.double_click_s <= 1, 'a double click has a 
 -- is run against a mouse that answers on the third look.
 do
   local f = assert(io.open('client-mods/MoonpoolConsole/Scripts/palette.lua')); local source = f:read('a'); f:close()
-  local body = assert(source:match('(local function click%(tries%).-\nend)\n'), 'click() is in palette.lua')
+  local body = assert(source:match('(local function click%(tries, mine%).-\nend)\n'), 'click() is in palette.lua')
   local looks, hits, waits, answers_on = 0, 0, {}, 3
-  local env = { shown = true, ui = {}, CFG = cfg, click_at_mouse = function()
+  local env = { shown = true, ui = {}, CFG = cfg, press = 0, press_now = 0, click_at_mouse = function()
     looks = looks + 1
     if looks >= answers_on then hits = hits + 1; return true end
     return false
@@ -276,6 +276,11 @@ do
     and route.get(got, 'scale.x') == nil, 'a setting is read by its path')
   local prefs = {}
   route.set(prefs, 'layout.left', 0.3)
+  local theirs = { history = { file = 'x', keep = 9 }, own_steps = 5 }
+  check(route.unset(theirs, 'history.file') and route.unset(theirs, 'own_steps') and theirs.history.keep == 9
+    and theirs.history.file == nil and not route.unset(theirs, 'pins.file') and not route.unset(nil, 'scale'),
+    'a setting is taken out by its path, and only when it is there')
+  check(#route.pins('a\nb\nc\n', 2) == 2, 'no more pins are read than are kept')
   route.set(prefs, 'scale', 1.25)
   check(prefs.layout.left == 0.3 and prefs.scale == 1.25, 'and written by it, the tables on the way made')
 

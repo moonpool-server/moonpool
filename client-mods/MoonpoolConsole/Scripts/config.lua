@@ -130,6 +130,9 @@ return {
     { name = 'Clear pins', detail = 'the Pinned tab', act = 'clear_pins' },
     { name = 'Shipped settings', detail = 'undoes what these rows set', act = 'shipped' },
   },
+  -- Settings a player's own file cannot set: where the mod's files are, and how far a file's Lua runs.
+  locked = { 'home', 'write_test', 'own_prefs', 'own_settings', 'own_commands', 'own_steps', 'host_commands',
+    'host_protocol', 'history.file', 'history.line_max', 'pins.file', 'pins.read_max', 'locked', 'limits' },
   -- Settings that are used once, when the game starts (the keys) or when the palette is built: a
   -- change to one in a player's file waits for the next start of the game.
   fixed = { 'key', 'back_key', 'nav', 'run_key', 'edit_key', 'action_keys', 'target_keys', 'action_modifier',
@@ -230,6 +233,8 @@ return {
     more_targets = '+{count} more: type @name',
     nobody_named = "no player's name starts with {name}",
     several_named = 'more than one player starts with {name}: type more of the name',
+    unclear_named = "the server takes the first word of a name, and {name}'s could mean someone else: not sent",
+    locked = '{name} cannot be set in this file',
     found = '{count} results',
     found_one = '1 result',
     found_more = '{shown} of {count} results',
@@ -272,9 +277,9 @@ return {
   home = '\\Moonpool',
   write_test = '\\console-write-test.tmp',
   -- The lines run from the palette, newest first (at most keep).
-  history = { file = '\\console-recent.txt', keep = 50 },
+  history = { file = '\\console-recent.txt', keep = 50, line_max = 400 },
   -- The pinned rows, by their keys, in the order they were pinned (at most keep).
-  pins = { file = '\\console-pins.txt', keep = 30 },
+  pins = { file = '\\console-pins.txt', keep = 30, read_max = 16384 },
   -- What the Settings rows set: written by the palette, read like a player's own settings but before
   -- them, so the player's file wins.
   own_prefs = '\\console-prefs.lua',
