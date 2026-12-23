@@ -474,6 +474,46 @@ check(palette.config.history.file == cfg.history.file and palette.config.own_ste
 write(cfg.own_settings, 'return {}')
 enter()
 
+-- Tab walks the lines the chosen row has; Left and Right change the one it is on; Enter sends.
+palette.toggle()
+settle()
+others({ 'Sam Reed' })
+palette.toggle()
+settle()
+palette.pick_tab(1)
+settle()
+type_in('coal')
+check(on_screen('[Give]') ~= nil and on_screen('< Give >') == nil, 'on the list no line under it is the walked one')
+palette.step_line(1)
+check(on_screen('[Give]') ~= nil, 'and Left or Right change nothing under it')
+palette.walk()
+check(on_screen('< Give >') ~= nil, 'Tab goes to the actions')
+palette.step_line(1)
+check(on_screen('< Spawn >') ~= nil, 'where Right is the next action')
+palette.walk()
+check(on_screen('[Spawn]') ~= nil and on_screen('< ' .. cfg.text.me .. ' >') ~= nil, 'then to who it is for')
+palette.step_line(1)
+check(on_screen('< Sam Reed >') ~= nil, 'where Right is the next player')
+palette.walk()
+check(on_screen('[Sam Reed]') ~= nil and on_screen('< 1 >') ~= nil, 'then to how many')
+palette.step_line(1)
+palette.step_line(1)
+check(on_screen('< 10 >') ~= nil, 'where Right is the next amount')
+palette.step_line(-1)
+check(on_screen('< 5 >') ~= nil, 'and Left the one before')
+palette.walk()
+check(on_screen('[5]') ~= nil and on_screen('[Spawn]') ~= nil and on_screen('[Sam Reed]') ~= nil,
+  'and back to the list, with what was picked kept')
+before = #sent
+enter()
+check(#sent == before + 1 and sent[#sent]:find('@Sam', 1, true) ~= nil and sent[#sent]:find(' 5$') ~= nil
+  and sent[#sent]:find('Spawn', 1, true) ~= nil, 'Enter sends what the lines say: ' .. tostring(sent[#sent]))
+type_in('slomo')
+palette.walk()
+palette.walk()
+check(on_screen('[Run]') ~= nil and on_screen('< Run >') == nil,
+  'a row with no player or amount line has only its actions to walk to, then the list again')
+
 palette.toggle()
 settle()
 local shell = widgets(G.panel_class)[1]

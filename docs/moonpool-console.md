@@ -48,9 +48,11 @@ The first press in a session shows the panel's frame while it reads the game's i
 | A click on **How many** (1, 5, 10, 25, 100) | sets the count for that item (the next item starts at 1 again); a number you type wins. The amounts are `amounts` in `config.lua` |
 | A click on **Who for** | picks the player (needs a Moonpool server, below) |
 | Enter | does what the line under the list says: sends the chosen action, or the line as typed |
-| Tab | puts the exact line in the search field to change first |
-| Ctrl+Left, Ctrl+Right | the row's actions: Give, Spawn or Equip for an item, and Pin (Unpin on a pinned row) on every row but a category or a Settings row. Enter on Pin sends nothing |
-| Ctrl+Up, Ctrl+Down | who an item is for: you, another player, everyone (needs a Moonpool server, below) |
+| Tab | steps from the list to the lines under it that the row has (its actions, **Who for**, **How many**), then back to the list. The line you're on shows its choice as `< Give >` |
+| Left, Right on one of those lines | the next or previous choice on it; on the list they move in the search field as usual |
+| Shift+Tab | puts the exact line in the search field to change first |
+| Ctrl+Left, Ctrl+Right | from anywhere, the row's actions: Give, Spawn or Equip for an item, and Pin (Unpin on a pinned row) on every row but a category or a Settings row. Enter on Pin sends nothing |
+| Ctrl+Up, Ctrl+Down | from anywhere, who an item is for: you, another player, everyone (needs a Moonpool server, below) |
 | Alt+1 to Alt+9 | the tabs on screen, counted from the left |
 | F1 | all key hints |
 | Esc, F2 | close |

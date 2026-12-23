@@ -192,6 +192,31 @@ function M.settings(list)
   return out
 end
 
+-- The lines Tab walks: the list, then those under it that the chosen row has (have: action, target,
+-- amount). Returns the line after line, back at the list after the last.
+M.LINES = { 'list', 'action', 'target', 'amount' }
+function M.walk(line, have)
+  for step = 1, #M.LINES do
+    local i = (line - 1 + step) % #M.LINES + 1
+    if i == 1 or (have or {})[M.LINES[i]] then return i end
+  end
+  return 1
+end
+-- The amount one step from now among those offered; from a number that is not offered, the nearest
+-- one that way. It stops at the ends.
+function M.step_amount(amounts, now, step)
+  local at
+  for i, a in ipairs(amounts) do if tostring(a) == tostring(now) then at = i end end
+  if not at then
+    at = step > 0 and 0 or #amounts + 1
+    for i, a in ipairs(amounts) do
+      if step > 0 and a <= (tonumber(now) or 0) then at = i end
+      if step < 0 and a >= (tonumber(now) or 0) and at == #amounts + 1 then at = i end
+    end
+  end
+  return amounts[math.max(1, math.min(#amounts, at + step))]
+end
+
 -- The key of the row for a line as typed, pinned or run before.
 M.LINE = 'line:'
 function M.line_key(line) return M.LINE .. tostring(line) end

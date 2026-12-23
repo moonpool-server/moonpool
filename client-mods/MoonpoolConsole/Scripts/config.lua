@@ -24,6 +24,11 @@ return {
   nav = { UP_ARROW = -1, DOWN_ARROW = 1 },
   run_key = 'RETURN',
   edit_key = 'TAB',
+  edit_modifier = 'SHIFT',
+  -- walk_key steps from the list to the lines under it that the chosen row has (its actions, who it is
+  -- for, how many) and back to the list; on one of those lines line_keys change it.
+  walk_key = 'TAB',
+  line_keys = { LEFT_ARROW = -1, RIGHT_ARROW = 1 },
   action_keys = { LEFT_ARROW = -1, RIGHT_ARROW = 1 },
   -- With action_modifier: who an item is for (the player, another player, everyone).
   target_keys = { UP_ARROW = -1, DOWN_ARROW = 1 },
@@ -102,6 +107,7 @@ return {
   -- What is chosen is marked in its text too, so colour is not the only sign of it: the row, the tab,
   -- the action, who it is for. {label} is the text as it is otherwise.
   marks = { row = '> {label}', tab = '[{label}]', action = '[{label}]', target = '[{label}]',
+    walked = '< {label} >',  -- the chosen one on the line Tab is on: Left and Right change it
     pinned = '* {label}' },
   sizes = { title = 18, field = 22, row = 19, detail = 13, small = 14 },
   padding = 14,
@@ -192,7 +198,9 @@ return {
   -- 'targets' with another player to pick, 'tabs' with more than one tab on screen.
   keys_key = 'F1',
   hints = { { label = 'Send', key = '{run_key}, double click', core = true },
-    { label = 'Edit first', key = '{edit_key}', core = true },
+    { label = 'Next line', key = '{walk_key}', core = true },
+    { label = 'Change it', key = '{line_keys}', core = true },
+    { label = 'Edit first', key = '{edit_modifier}+{edit_key}' },
     { label = 'Action', key = '{action_modifier}+{action_keys}' },
     { label = 'For', key = '{action_modifier}+{target_keys}', needs = 'targets' },
     { label = 'Tabs', key = '{tab_number_modifier} 1-{tabs}', needs = 'tabs' },
