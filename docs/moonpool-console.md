@@ -125,3 +125,5 @@ What runs where:
 - **The command list.** The server's `host-commands.lua` runs as Lua with no libraries, like your own files. The server sends the whole mod, so this file doesn't widen what a server can put on your PC.
 
 Without a Moonpool server the Server tab and the Who for line stay hidden.
+
+Not tried with other players yet: picking a player by `@name` or on the Who for line, and the name rule above, are covered by the mod's specs only. The rest of this page was run in the game in single player.
