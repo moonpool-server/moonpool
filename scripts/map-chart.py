@@ -73,6 +73,12 @@ def signal_keys(status, tracked=True):
     return keys
 
 
+def vehicles(players):
+    """Whether signals that follow something (a vehicle and its parts) go on the map: only when asked
+    for (MAP_VEHICLES=true), and never with player positions kept off it, which they could stand in for."""
+    return players and os.environ.get("MAP_VEHICLES", "false") == "true"
+
+
 def record(chart, status, host, now, players=True):
     """Adds this status to the chart. players=False (MAP_PLAYERS off) keeps no player positions, no
     visited squares and no signals that follow something, and drops those already kept."""
@@ -85,7 +91,11 @@ def record(chart, status, host, now, players=True):
     for x, y in points(status.get("lifepods")):
         seen.setdefault("%d,%d" % (x, y), now)
     seen = chart.setdefault("signals", {})
-    for key in signal_keys(status, tracked=players):
+    wanted = signal_keys(status, tracked=vehicles(players))
+    for key in signal_keys(status):
+        if key not in wanted:  # one that follows something, kept from before it was switched off
+            seen.pop(key, None)
+    for key in wanted:
         first = seen[key][0] if isinstance(seen.get(key), list) else seen.get(key, now)
         seen[key] = [first, now]  # first and last seen
     for key, value in list(seen.items()):
@@ -194,8 +204,7 @@ def published(chart, status, world, delay_s, now, names=True):
         return sorted([int(v) for v in key.split(",")] for key, first in chart.get(kind, {}).items()
                       if key in current and now - first >= delay_s)
     # A signal shows once it has stood unchanged for the delay, like everything else here.
-    # With player positions kept off the map, a signal that follows something could stand in for them.
-    current = set(signal_keys(status, tracked=os.environ.get("MAP_PLAYERS", "true") == "true"))
+    current = set(signal_keys(status, tracked=vehicles(os.environ.get("MAP_PLAYERS", "true") == "true")))
     signals = sorted([int(k.split(",", 2)[0]), int(k.split(",", 2)[1]), k.split(",", 2)[2]]
                      for k, seen in chart.get("signals", {}).items()
                      if k in current and now - (seen[0] if isinstance(seen, list) else seen) >= delay_s)
