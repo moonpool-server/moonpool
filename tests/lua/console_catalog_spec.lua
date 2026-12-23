@@ -406,5 +406,20 @@ do
   check(not cat.empty_tabs(tabs, { gold }, 1)[5], 'Pinned shows once a row is pinned')
 end
 
+do
+  local every = { action = true, target = true, amount = true }
+  check(cat.walk(1, every) == 2 and cat.walk(2, every) == 3 and cat.walk(3, every) == 4 and cat.walk(4, every) == 1,
+    'Tab walks list, action, who for, how many, and back to the list')
+  check(cat.walk(1, { amount = true }) == 4 and cat.walk(2, { amount = true }) == 4,
+    'a line the row does not have is passed over')
+  check(cat.walk(1, {}) == 1 and cat.walk(3, nil) == 1, 'with no line under it Tab stays on the list')
+  local amounts = { 1, 5, 10, 25, 100 }
+  check(cat.step_amount(amounts, 5, 1) == 10 and cat.step_amount(amounts, 5, -1) == 1,
+    'an amount steps to the next one offered')
+  check(cat.step_amount(amounts, 1, -1) == 1 and cat.step_amount(amounts, 100, 1) == 100, 'and stops at the ends')
+  check(cat.step_amount(amounts, 37, 1) == 100 and cat.step_amount(amounts, 37, -1) == 25,
+    'from a typed number it goes to the nearest one offered that way')
+end
+
 if failures > 0 then os.exit(1) end
 print('console catalog: ok')

@@ -42,7 +42,9 @@ end
 -- The rest do nothing while the palette is hidden, so each key keeps its meaning in the game.
 bind(CFG.back_key, palette.back)
 bind(CFG.run_key, palette.run)
-bind(CFG.edit_key, palette.edit)
+bind(CFG.edit_key, palette.edit, CFG.edit_modifier)
+bind(CFG.walk_key, palette.walk)
+for name, step in pairs(CFG.line_keys) do bind(name, function() palette.step_line(step) end) end
 bind(CFG.keys_key, palette.toggle_keys)
 for name, step in pairs(CFG.target_keys) do
   bind(name, function() palette.step_target(step) end, CFG.action_modifier)

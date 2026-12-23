@@ -766,6 +766,7 @@ local function tag_on(tag)
 end
 -- The chosen row's colour and mark, its actions and what Enter does; the row is scrolled into view.
 local marked  -- the row that carries the mark now
+local walked, have_lines = 1, {}  -- the line Tab is on (catalog.LINES), and the lines the chosen row has
 local function mark()
   if not ui then return end
   for i, r in ipairs(ui.rows) do
@@ -783,34 +784,37 @@ local function mark()
   local e = chosen_entry()
   set_text(ui.signature, catalog.typing(query, WORD, by_command, CFG.text.param_now) or (e and e.signature) or '')
   local acts = e and e.actions or {}
+  local has_targets = catalog.for_anyone(e) and #targets > 1
+  local act_now = e and (e.actions[action] or e.actions[1])
+  local has_amounts = e ~= nil and e.kind == 'item' and not (act_now and act_now.pin)
+  have_lines = { action = #acts > 1, target = has_targets, amount = has_amounts }
+  if walked > 1 and not have_lines[catalog.LINES[walked]] then walked = 1 end
+  local function on_line(name, kind) return catalog.LINES[walked] == name and 'walked' or kind end
   for i, t in ipairs(ui.acts) do
     local a = #acts > 1 and acts[i]
     local name = a and (a.pin and pin_rank[e.key] and CFG.words.unpin or a.label)
-    set_text(t, a and label('action', name, i == action) or '')
+    set_text(t, a and label(on_line('action', 'action'), name, i == action) or '')
     set_color(t, i == action and C.text or C.muted)
     ucall(ui.act_areas[i], G.set_brush_color, a and i == action and C.chosen or C.row)
   end
-  local has_targets = catalog.for_anyone(e) and #targets > 1
   ucall(ui.for_row, G.set_visibility, has_targets and G.shown or G.collapsed)
   target_slots = has_targets and catalog.target_slots(targets, target, CFG.max_targets, CFG.text.more_targets) or {}
   for i, t in ipairs(ui.targets) do
     local slot = target_slots[i]
     ucall(ui.target_areas[i], G.set_visibility, slot and G.clickable or G.collapsed)
     if slot then
-      set_text(t, label('target', slot.label, slot.index == target))
+      set_text(t, label(on_line('target', 'target'), slot.label, slot.index == target))
       set_color(t, slot.index == target and C.text or C.muted)
       ucall(ui.target_areas[i], G.set_brush_color, slot.index == target and C.chosen or C.row)
     end
   end
   local p, picked, typed_count = pending()
   -- The amounts: for an item's own actions (not Pin). A typed number is the one in use, marked or not.
-  local act_now = e and (e.actions[action] or e.actions[1])
-  local has_amounts = e ~= nil and e.kind == 'item' and not (act_now and act_now.pin)
   local amount_now = typed_count or picked or 1
   ucall(ui.amount_row, G.set_visibility, has_amounts and G.shown or G.collapsed)
   for i, t in ipairs(ui.amounts) do
     local on = tostring(CFG.amounts[i]) == tostring(amount_now)
-    set_text(t, label('target', tostring(CFG.amounts[i]), on))
+    set_text(t, label(on_line('amount', 'target'), tostring(CFG.amounts[i]), on))
     set_color(t, on and C.text or C.muted)
     ucall(ui.amount_areas[i], G.set_brush_color, on and C.chosen or C.row)
   end
@@ -875,7 +879,7 @@ local function search(text)
     all = all + #categories
     for i = #list, CFG.max_rows + 1, -1 do list[i] = nil end
   end
-  found, chosen, action = list, 1, 1
+  found, chosen, action, walked = list, 1, 1, 1
   local found_text = nearly and CFG.text.found_near or all > #found and CFG.text.found_more
     or all == 1 and CFG.text.found_one or CFG.text.found
   set_text(ui.count, route.fill(found_text, { shown = #found, count = all }))
@@ -1134,6 +1138,25 @@ local function step_action(step)
   action = (action - 1 + step) % #e.actions + 1
   mark()
 end
+-- Tab: on to the next line the chosen row has, and from the last back to the list.
+local function walk()
+  if not (shown and ui) then return end
+  walked = catalog.walk(walked, have_lines)
+  mark()
+  focus_box()
+end
+-- Left or Right on a line under the list: its next or previous choice. On the list they are the
+-- search line's own.
+local function step_line(step)
+  local e = shown and chosen_entry()
+  local name = catalog.LINES[walked]
+  if not e or name == 'list' then return end
+  if name == 'action' then return step_action(step) end
+  if name == 'target' then return step_target(step) end
+  local _, picked, typed_count = pending()
+  amount, amount_for = catalog.step_amount(CFG.amounts, typed_count or picked or 1, step), e.key
+  mark()
+end
 local function nav(step)
   if not shown or #found == 0 then return end
   -- One step up from the first row with nothing typed: the newest line run before goes into the
@@ -1361,5 +1384,6 @@ end
 local function back() if shown then toggle() end end
 
 return { toggle = toggle, back = back, nav = nav, run = run, edit = edit, step_action = step_action,
+  walk = walk, step_line = step_line,
   step_target = step_target, toggle_keys = toggle_keys,
   click = click, pick_tab = pick_tab, answer = answer, config = CFG, say = say, shipped_key = SHIPPED_KEY }
